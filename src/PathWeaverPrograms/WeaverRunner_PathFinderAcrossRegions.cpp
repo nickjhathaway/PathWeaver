@@ -26,6 +26,7 @@
 
 
 #include "WeaverRunner.hpp"
+#include <njhseq/HtsUtils.h>
 
 #include <njhcpp/concurrency/LockableJsonLog.hpp>
 
@@ -454,20 +455,19 @@ int WeaverRunner::ExtractPathwaysReadsFallingInMultipleRegions(const njh::progut
 		}
 
 
-		std::stringstream bamtoolsMergeAndIndexCmd;
+		std::stringstream sambambaMergeCmd;
+		std::vector<std::string> bamsToMerge;
 		if (useSambamba) {
-			bamtoolsMergeAndIndexCmd << "sambamba merge " << outputFnp << " " << pairedSortedBam;
+			sambambaMergeCmd << "sambamba merge " << outputFnp << " " << pairedSortedBam;
 			if(bfs::exists(inputSingles)){
-				bamtoolsMergeAndIndexCmd <<  " " << singlesSortedBam;
+				sambambaMergeCmd <<  " " << singlesSortedBam;
 			}
 		}else{
-			bamtoolsMergeAndIndexCmd << "bamtools merge " << " -in " << pairedSortedBam;
+			bamsToMerge.emplace_back(bfs::path(pairedSortedBam).string());
 
 			if(bfs::exists(inputSingles)){
-				bamtoolsMergeAndIndexCmd << " -in " <<  singlesSortedBam;
+				bamsToMerge.emplace_back(bfs::path(singlesSortedBam).string());
 			}
-			bamtoolsMergeAndIndexCmd << " -out " << outputFnp
-					<< " && samtools index " << outputFnp;
 		}
 
 
@@ -490,9 +490,17 @@ int WeaverRunner::ExtractPathwaysReadsFallingInMultipleRegions(const njh::progut
 			runOutputs["bwa-paired"] = pairedRunOutput;
 		}
 		if (bfs::exists(singlesSortedBam) && bfs::exists(pairedSortedBam)) {
-			auto bamtoolsMergeAndIndexRunOutput = njh::sys::run({bamtoolsMergeAndIndexCmd.str()});
-			BioCmdsUtils::checkRunOutThrow(bamtoolsMergeAndIndexRunOutput, __PRETTY_FUNCTION__);
-			runOutputs["bamtools-merge-index"] = bamtoolsMergeAndIndexRunOutput;
+			njh::sys::RunOutput mergeAndIndexRunOutput;
+			if (useSambamba) {
+				mergeAndIndexRunOutput = njh::sys::run({sambambaMergeCmd.str()});
+			} else {
+				BamMergePars mergePars;
+				mergePars.numThreads = pars.pFinderPars_.numThreads;
+				mergePars.overWrite = true;
+				mergeAndIndexRunOutput = runMergeSortedBams(bamsToMerge, outputFnp.string(), mergePars);
+			}
+			BioCmdsUtils::checkRunOutThrow(mergeAndIndexRunOutput, __PRETTY_FUNCTION__);
+			runOutputs["merge-index"] = mergeAndIndexRunOutput;
 		} else {
 			if (bfs::exists(pairedSortedBam)) {
 				bfs::rename(pairedSortedBam, outputFnp);

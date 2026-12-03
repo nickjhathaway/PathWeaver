@@ -205,7 +205,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 
 	VecStr chroms_in_bam_header;
 	{
-		BamTools::BamReader reader;
+		BamReader reader;
 		reader.Open(setUp.pars_.ioOptions_.firstName_.string());
 		auto ref_vec = reader.GetReferenceData();
 		for (const auto& ref : ref_vec) {

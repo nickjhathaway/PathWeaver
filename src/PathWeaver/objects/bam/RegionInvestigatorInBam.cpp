@@ -153,11 +153,11 @@ std::vector<std::shared_ptr<BamRegionInvestigator::RegionInfo>> BamRegionInvesti
 																	&regionsQueue,this](){
 		std::vector<std::shared_ptr<RegionInfo>> currentBamRegionsPairs;
 		GenomicRegion region;
-		BamTools::BamReader bReader;
+		BamReader bReader;
 		bReader.Open(bamFnp.string());
 		loadBamIndexThrow(bReader, __PRETTY_FUNCTION__);
 		checkBamOpenThrow(bReader, bamFnp);
-		BamTools::BamAlignment bAln;
+		BamAlignment bAln;
 		auto refData = bReader.GetReferenceData();
 		while(regionsQueue.getVal(region)){
 			currentBamRegionsPairs.emplace_back(std::make_shared<RegionInfo>(getCoverageForRegion(bReader, region)));
@@ -185,11 +185,11 @@ std::vector<std::shared_ptr<BamRegionInvestigator::RegionInfo>> BamRegionInvesti
 }
 
 BamRegionInvestigator::RegionInfo BamRegionInvestigator::getCoverageForRegion(
-		BamTools::BamReader & bReader, const GenomicRegion & region) const {
+		BamReader & bReader, const GenomicRegion & region) const {
 	RegionInfo ret(region);
 	setBamFileRegionThrow(bReader, region);
 	BamAlnsCache bCache;
-	BamTools::BamAlignment bAln;
+	BamAlignment bAln;
 	auto refData = bReader.GetReferenceData();
 	while(bReader.GetNextAlignmentCore(bAln)){
 		if(bAln.IsPrimaryAlignment() && bAln.IsPaired()){
@@ -215,7 +215,6 @@ BamRegionInvestigator::RegionInfo BamRegionInvestigator::getCoverageForRegion(
 			}
 			//only try to find and adjust for the mate's overlap if is mapped and could possibly fall within the region
 			if(bAln.IsPaired() && bAln.IsMateMapped() && bAln.MatePosition < ret.region_.end_){
-				bAln.BuildCharData();
 				if(bCache.has(bAln.Name)){
 					//get and adjust current read region
 					GenomicRegion alnRegion(bAln, refData);
@@ -262,7 +261,7 @@ BamRegionInvestigator::RegionInfo BamRegionInvestigator::getCoverageForRegion(
 
 
 BamRegionInvestigator::RegionInfo BamRegionInvestigator::getCoverageAndFullySpanningForRegion(
-		BamTools::BamReader &bReader, const GenomicRegion &region,
+		BamReader &bReader, const GenomicRegion &region,
 		const seqInfo &refSeq, const BamCountSpecficRegionsPars &spanningReadsPar,
 		aligner &alignerObj, aligner &stitchAligner) const {
 	RegionInfo ret(getCoverageForRegion(bReader, region));
@@ -315,7 +314,7 @@ BamRegionInvestigator::ReadCountsRes BamRegionInvestigator::getTotalAndFullySpan
 		GenomicRegion currentRegion;
 		auto currentBReader = bamPool.popReader();
 		auto refData = currentBReader->GetReferenceData();
-		BamTools::BamAlignment bAln;
+		BamAlignment bAln;
 		std::unordered_map<std::string, uint32_t> currentSpanningReadCounts;
 		std::unordered_map<std::string, uint32_t> currentTotalReadCounts;
 		while(regionsQueue.getVal(currentRegion)){
@@ -372,7 +371,7 @@ void BamRegionInvestigator::getTotalAndFullySpanningReadCounts(const bfs::path &
 void BamRegionInvestigator::updateFullSpanningCountForRegion(
 		RegionInfo &currentInfo, const seqInfo &refSeq,
 		const BamCountSpecficRegionsPars &spanningReadsPar,
-		BamTools::BamReader &currentBReader, aligner &alignerObj, aligner &stitchAligner) const {
+		BamReader &currentBReader, aligner &alignerObj, aligner &stitchAligner) const {
 
 	readVecTrimmer::GlobalAlnTrimPars trimPars;
 	trimPars.needJustOneEnd_ = false;
@@ -380,7 +379,7 @@ void BamRegionInvestigator::updateFullSpanningCountForRegion(
 	trimPars.endInclusive_ = len(refSeq) - 1 - spanningReadsPar.extendAmount;
 
 	BamAlnsCache cache;
-	BamTools::BamAlignment bAln;
+	BamAlignment bAln;
 	auto refData = currentBReader.GetReferenceData();
 	uint64_t maxlen = 0;
 	PairedReadProcessor pProcess(spanningReadsPar.pairPars);
@@ -511,7 +510,7 @@ void BamRegionInvestigator::updateFullSpanningCountForRegion(
 BamRegionInvestigator::ReadCountsResSingle BamRegionInvestigator::getFullSpanningCountForRegion(
 		const GenomicRegion & currentRegion, const seqInfo & refSeq,
 		const BamCountSpecficRegionsPars & spanningReadsPar,
-		BamTools::BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const {
+		BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const {
 
 	BamRegionInvestigator::ReadCountsResSingle ret;
 
@@ -521,7 +520,7 @@ BamRegionInvestigator::ReadCountsResSingle BamRegionInvestigator::getFullSpannin
 	trimPars.endInclusive_ = len(refSeq) - 1 - spanningReadsPar.extendAmount;
 
 	BamAlnsCache cache;
-	BamTools::BamAlignment bAln;
+	BamAlignment bAln;
 	auto refData = currentBReader.GetReferenceData();
 	uint64_t maxlen = 0;
 	PairedReadProcessor pProcess(spanningReadsPar.pairPars);
@@ -687,7 +686,7 @@ std::vector<std::shared_ptr<BamRegionInvestigator::RegionInfo>> BamRegionInvesti
 																	&regionsQueue,this](){
 		std::vector<std::shared_ptr<RegionInfo>> currentBamRegionsPairs;
 		GenomicRegion original_region;
-		BamTools::BamReader bReader;
+		BamReader bReader;
 		bReader.Open(bamFnp.string());
 		loadBamIndexThrow(bReader, __PRETTY_FUNCTION__);
 		checkBamOpenThrow(bReader, bamFnp);
@@ -702,7 +701,7 @@ std::vector<std::shared_ptr<BamRegionInvestigator::RegionInfo>> BamRegionInvesti
 		aligner alignerObj(std::min<uint64_t>(std::max<uint64_t>(maxlenForRegions, 500), 1000), gapScoringParameters(5,1,0,0,0,0));
 		aligner stitchAligner = PairedReadProcessor(spanningReadsPar.pairPars).genStitchingAligner(500);
 
-		BamTools::BamAlignment bAln;
+		BamAlignment bAln;
 		auto refData = bReader.GetReferenceData();
 		while(regionsQueue.getVal(original_region)){
 			const auto & refSeq = regionSeqs.at(original_region.createUidFromCoordsStrand());

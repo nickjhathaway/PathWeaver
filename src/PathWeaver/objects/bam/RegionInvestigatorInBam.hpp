@@ -123,11 +123,11 @@ public:
 			const std::vector<GenomicRegion> & regions) const;
 
 	RegionInfo getCoverageForRegion(
-			BamTools::BamReader & bReader, const GenomicRegion & region) const;
+			BamReader & bReader, const GenomicRegion & region) const;
 
 	/**@brief alignerObj is for trimming reads to the region, stitchAligner for stitching mates (see PairedReadProcessor::genStitchingAligner) */
 	RegionInfo getCoverageAndFullySpanningForRegion(
-			BamTools::BamReader &bReader, const GenomicRegion &region,
+			BamReader &bReader, const GenomicRegion &region,
 			const seqInfo &refSeq, const BamCountSpecficRegionsPars &spanningReadsPar,
 			aligner &alignerObj, aligner &stitchAligner) const;
 
@@ -162,11 +162,11 @@ public:
 
 	ReadCountsResSingle getFullSpanningCountForRegion(const GenomicRegion & currentRegion, const seqInfo & refSeq,
 			const BamCountSpecficRegionsPars & spanningReadsPar,
-			BamTools::BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const;
+			BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const;
 
 	void updateFullSpanningCountForRegion(RegionInfo & currentRegion, const seqInfo & refSeq,
 			const BamCountSpecficRegionsPars & spanningReadsPar,
-			BamTools::BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const;
+			BamReader &currentBReader, aligner & alignerObj, aligner & stitchAligner) const;
 
 
 	std::vector<std::shared_ptr<RegionInfo>> getCoverageAndFullSpanningReads(
