@@ -142,6 +142,17 @@ public:
 
 	void turnOffLowestEdges();
 
+	struct RelativePruneResult {
+		uint32_t candidates_ = 0; //!< error-sized low branches found
+		uint32_t keptByReads_ = 0; //!< of those, kept because their reads link them to another low branch
+		uint32_t pruned_ = 0;
+	};
+	/**@brief turn off error-sized branches (tips, or bubbles that rejoin within maxBranchLen) whose edge count is below ratio * their largest sibling's,
+	 * unless at least minLinkedPairs of their read pairs (and minLinkedFrac of them) also support another low branch, the signature of a real low-abundance haplotype;
+	 * meant for the per-kmer graph before collapsing, call removeOffNodes() after
+	 */
+	RelativePruneResult turnOffLowRelativeBranches(double ratio, uint32_t maxBranchLen, uint32_t minLinkedPairs = 2, double minLinkedFrac = 0.3);
+
 	void turnOffNodesBelowCutOff(uint32_t countCutOff);
 	void turnOffNodesBelowCutOff();
 

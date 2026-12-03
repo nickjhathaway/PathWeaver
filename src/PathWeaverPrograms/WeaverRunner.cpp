@@ -27,7 +27,7 @@
 #include "WeaverRunner.hpp"
 #include <TwoBit.h>
 
-#include <njhseq/BamToolsUtils.h>
+#include <njhseq/BamUtils.h>
 #include <njhseq/GenomeUtils.h>
 #include <njhseq/objects/BioDataObject.h>
 

@@ -1201,30 +1201,8 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 	    		njh::files::make_path(sampColl.masterOutputDir_, "variantCallingInputSeqs.fasta.gz"));
 	  }
 
-	  std::map<std::string, std::string> fullAATyped;
-	  //if typing file exists, read it in and set in map
-	  auto seqTypingFnp = njh::files::make_path(varCallDirPath, "variantCalls/seqsAATyped.tab.txt.gz");
-	  if(bfs::exists(seqTypingFnp)){
-	    std::unordered_map<std::string, std::string> nameKey;
-	    auto seqNamesFnp = njh::files::make_path(varCallDirPath, "uniqueSeqs_meta.tab.txt.gz");
-	    {
-	      TableReader seqNamesTab(TableIOOpts::genTabFileIn(seqNamesFnp, true));
-	      VecStr row;
-	      while(seqNamesTab.getNextRow(row)){
-	        nameKey[row[seqNamesTab.header_.getColPos("CollapsedName")]] = row[seqNamesTab.header_.getColPos("originalIdentifier")];
-	      }
-	    }
-	    {
-	      VecStr row;
-	      TableReader seqTypingTab(TableIOOpts::genTabFileIn(seqTypingFnp, true));
-	      while(seqTypingTab.getNextRow(row)){
-	      	auto collapsedName = row[seqTypingTab.header_.getColPos("name")];
-	        auto typed = row[seqTypingTab.header_.getColPos("fullTyped")];
-	        auto popName = nameKey[collapsedName];
-	        fullAATyped[popName] = typed;
-	      }
-	    }
-	  }
+	  //the full amino acid typing of each population haplotype, empty when nothing was translated
+	  auto fullAATyped = getFullAATypedPerPopHap(variantCalls.get(), varCallDirPath);
 
 //		////std::cout << __FILE__ << " " << __LINE__ << std::endl;
 		for(auto & clus : sampColl.popCollapse_->collapsed_.clusters_){

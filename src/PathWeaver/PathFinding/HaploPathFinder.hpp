@@ -27,7 +27,7 @@
 
 #include <njhseq/GenomeUtils.h>
 #include <njhseq/programUtils/seqSetUp.hpp>
-#include <njhseq/BamToolsUtils.h>
+#include <njhseq/BamUtils.h>
 #include <SeekDeep/objects/IlluminaUtils/PairedReadProcessor.hpp>
 #include <njhseq/objects/BioDataObject/BioRecordsUtils/HmmerUtility.hpp>
 
@@ -229,6 +229,7 @@ public:
 		bool trimShortTips_ = false;
 		bool trimAllShortTips_ = false;
 		bool forceTipsByFreq_ = false;
+		double relativePruneRatio_ = 0; //!< 0 is off
 		uint32_t optShortTipNumberStart = 2;
 		uint32_t optShortTipNumberStop  = 10;
 		uint32_t optShortTipNumberStep  = 4;

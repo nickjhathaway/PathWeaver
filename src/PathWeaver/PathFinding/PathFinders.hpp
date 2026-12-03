@@ -27,7 +27,7 @@
 
 #include <TwoBit.h>
 
-#include <njhseq/BamToolsUtils.h>
+#include <njhseq/BamUtils.h>
 #include <njhseq/objects/BioDataObject.h>
 #include <njhseq/GenomeUtils.h>
 #include <njhcpp/concurrency/LockableJsonLog.hpp>

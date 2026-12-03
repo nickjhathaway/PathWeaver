@@ -677,6 +677,16 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 			"- Pruning edges"));
 			firstGraph->turnOffEdgesBelowCutOff();
 			firstGraph->removeOffEdges();
+			if(extractionPars.relativePruneRatio_ > 0){
+				watch.startNewLap(njh::pasteAsStr(genPrefixForWatchLapNameKCut(),
+				"- Pruning low relative branches"));
+				auto pruneRes = firstGraph->turnOffLowRelativeBranches(extractionPars.relativePruneRatio_, 2 * currentKLen);
+				firstGraph->removeOffNodes();
+				firstGraph->removeOffEdges();
+				kcutOffLog["relativePrune"]["candidates"] = pruneRes.candidates_;
+				kcutOffLog["relativePrune"]["keptByReads"] = pruneRes.keptByReads_;
+				kcutOffLog["relativePrune"]["pruned"] = pruneRes.pruned_;
+			}
 			watch.startNewLap(njh::pasteAsStr(genPrefixForWatchLapNameKCut(),
 			"- Checking node sanity"));
 			firstGraph->edgeSanityCheckThrow();

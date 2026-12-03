@@ -29,7 +29,7 @@
 
 #include <TwoBit.h>
 
-#include <njhseq/BamToolsUtils.h>
+#include <njhseq/BamUtils.h>
 #include <njhseq/objects/BioDataObject.h>
 #include <njhseq/programUtils/seqSetUp.hpp>
 #include <SeekDeep/objects/IlluminaUtils/PairedReadProcessor.hpp>
