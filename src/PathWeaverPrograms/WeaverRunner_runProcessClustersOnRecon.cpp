@@ -896,6 +896,16 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 	if(!masterPopClusPars.finalHapsVarCallPars.genomicLocationsFnp.empty()){
 		variantCallLocations = readVariantCallLocations(masterPopClusPars.finalHapsVarCallPars.genomicLocationsFnp, masterPopClusPars.finalHapsVarCallPars.genomicLocationsChangePeriodToDash);
 	}
+	//every target's variant calling (TranslatorByAlignment::run) indexes the same genome and rebuilds the index when it's missing or
+	//older than the genome, so build it once here, otherwise targets running at the same time would all write the same index files
+	if(!masterPopClusPars.collapseVarCallPars.transPars.lzPars_.genomeFnp.empty()){
+		const auto & varCallGenomeFnp = masterPopClusPars.collapseVarCallPars.transPars.lzPars_.genomeFnp;
+		BioCmdsUtils bRunner(setUp.pars_.verbose_);
+		bRunner.RunFaToTwoBit(varCallGenomeFnp);
+		if(!masterPopClusPars.collapseVarCallPars.transPars.useLastz_){
+			BioCmdsUtils::checkRunOutThrow(bRunner.RunBowtie2Index(varCallGenomeFnp), __PRETTY_FUNCTION__);
+		}
+	}
 	std::function<void()> runPopClusOnTar = [&tarNamesQueue,&masterPopClusParsCopyConst,
 																					 &setUp,&processedGatherRes,
 																					 &allSeqsFnpIn,
@@ -997,12 +1007,17 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 //		////std::cout << __FILE__ << " " << __LINE__ << std::endl;
 		{
 			njh::concurrent::LockableQueue<std::string> sampleQueue(processedGatherRes.allSamples);
+			//samples without any sequences for this target, added to sampColl.lowRepCntSamples_ once the threads are done since
+			//setUpSample adds to it too, under sampColl's own (private) lock
+			VecStr samplesWithoutSeqs;
+			std::mutex samplesWithoutSeqsMut;
 //			std::cout << njh::conToStr(processedGatherRes.allSamples, ",") << std::endl;
 //			////std::cout << __FILE__ << " " << __LINE__ << std::endl;
 			std::function<void()> setupClusterSamples = [
 																									 &sampleQueue,&alnPool,&collapserObj,&currentPars,&setUp,
 																	&sampColl,&customCutOffsMap,
-																	&customCutOffsMapPerRep, &seqsForSample, tar](){
+																	&customCutOffsMapPerRep, &seqsForSample, tar,
+																	&samplesWithoutSeqs, &samplesWithoutSeqsMut](){
 				// std::cout << __FILE__ << " " << __LINE__ << std::endl;
 				std::string samp = "";
 				auto currentAligner = alnPool.popAligner();
@@ -1012,7 +1027,10 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 						std::cout << "Starting: " << samp << std::endl;
 					}
 					if(!njh::in(samp, seqsForSample)){
-						sampColl.lowRepCntSamples_.emplace_back(samp);
+						{
+							std::lock_guard<std::mutex> lock(samplesWithoutSeqsMut);
+							samplesWithoutSeqs.emplace_back(samp);
+						}
 						//doesn't contain this sample, continue onwards
 						continue;
 					}
@@ -1081,6 +1099,7 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 			};
 			//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 			njh::concurrent::runVoidFunctionThreaded(setupClusterSamples,numThreadsForSample );
+			njh::addOtherVec(sampColl.lowRepCntSamples_, samplesWithoutSeqs);
 			//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 		}
 		if(setUp.pars_.verbose_){

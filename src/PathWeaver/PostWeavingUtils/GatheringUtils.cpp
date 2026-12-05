@@ -105,6 +105,8 @@ SeqGatheringFromPathWeaver::gatherSeqsAndSortByTargetRes SeqGatheringFromPathWea
 				currentBufferedBytes = 0;
 			};
 			std::unordered_set<std::string> currentAllSamples;
+			//ret.allMetaFields is shared by all threads, so the fields are collected per thread and added under the lock at the end
+			std::set<std::string> currentAllMetaFields;
 			auto currentAligner = alnPool.popAligner();
 			//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 			while(inputDirQueue.getVal(inputDir)){
@@ -388,7 +390,7 @@ SeqGatheringFromPathWeaver::gatherSeqsAndSortByTargetRes SeqGatheringFromPathWea
 								}else{
 									count = seqMeta.getMeta<double>(corePars_.countField);
 								}
-								njh::addVecToSet(getVectorOfMapKeys(seqMeta.meta_), ret.allMetaFields);
+								njh::addVecToSet(getVectorOfMapKeys(seqMeta.meta_), currentAllMetaFields);
 								seq->cnt_ = round((count/totalOfCountField) * readTotals[seqMeta.getMeta(corePars_.targetField)]);
 								seq->frac_ = count/totalOfCountField;
 								seq->updateName();
@@ -427,6 +429,7 @@ SeqGatheringFromPathWeaver::gatherSeqsAndSortByTargetRes SeqGatheringFromPathWea
 				std::lock_guard<std::mutex> lock(allSeqsByTargetMut);
 				njh::addVecToSet(currentMissingDirectoriesOutput, ret.missingOutput);
 				ret.allSamples.insert(currentAllSamples.begin(), currentAllSamples.end());
+				ret.allMetaFields.insert(currentAllMetaFields.begin(), currentAllMetaFields.end());
 			}
 			//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 		};
