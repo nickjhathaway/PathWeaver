@@ -230,6 +230,7 @@ public:
 		bool trimAllShortTips_ = false;
 		bool forceTipsByFreq_ = false;
 		double relativePruneRatio_ = 0; //!< 0 is off
+		uint32_t relativePruneMaxBranchLen_ = 0; //!< 0 means 2 x klen
 		uint32_t optShortTipNumberStart = 2;
 		uint32_t optShortTipNumberStop  = 10;
 		uint32_t optShortTipNumberStep  = 4;

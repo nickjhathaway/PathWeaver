@@ -291,11 +291,13 @@ void HaploPathFinder::PathFinderCorePars::setOptimizationParameters(seqSetUp & s
 		trimAllShortTips_ = !trimShortTipsBasedOnFreq;
 	}
 	setUp.setOption(relativePruneRatio_, "--relativePruneRatio",
-			"Remove error-sized branches (tips and bubbles up to 2 x klen) with edge count below this fraction of their largest sibling, unless their reads link them to another low branch; for inputs with a wide depth spread such as RNA-seq; 0 turns it off");
+			"Remove error-sized branches (tips and bubbles up to --relativePruneMaxBranchLen) with edge count below this fraction of their largest sibling, unless their reads link them to another low branch; for inputs with a wide depth spread such as RNA-seq; 0 turns it off");
 	if(relativePruneRatio_ < 0 || relativePruneRatio_ >= 1){
 		setUp.failed_ = true;
 		setUp.addWarning(njh::pasteAsStr("--relativePruneRatio should be in [0, 1), not ", relativePruneRatio_));
 	}
+	setUp.setOption(relativePruneMaxBranchLen_, "--relativePruneMaxBranchLen",
+			"Longest branch --relativePruneRatio can remove; about read length + klen reaches errors near read ends; 0 means 2 x klen");
 }
 
 void HaploPathFinder::PathFinderCorePars::setStitchParameters(seqSetUp & setUp){

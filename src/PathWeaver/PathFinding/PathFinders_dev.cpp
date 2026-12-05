@@ -680,7 +680,8 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 			if(extractionPars.relativePruneRatio_ > 0){
 				watch.startNewLap(njh::pasteAsStr(genPrefixForWatchLapNameKCut(),
 				"- Pruning low relative branches"));
-				auto pruneRes = firstGraph->turnOffLowRelativeBranches(extractionPars.relativePruneRatio_, 2 * currentKLen);
+				auto pruneRes = firstGraph->turnOffLowRelativeBranches(extractionPars.relativePruneRatio_,
+						0 == extractionPars.relativePruneMaxBranchLen_ ? 2 * currentKLen : extractionPars.relativePruneMaxBranchLen_);
 				firstGraph->removeOffNodes();
 				firstGraph->removeOffEdges();
 				kcutOffLog["relativePrune"]["candidates"] = pruneRes.candidates_;

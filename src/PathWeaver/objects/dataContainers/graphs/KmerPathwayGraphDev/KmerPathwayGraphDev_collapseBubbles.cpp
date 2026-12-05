@@ -86,171 +86,68 @@ bool KmerPathwayGraphDev::collapseBubbleNodesWithError(const comparison & errorA
 	//iterate over the groups
 	// uint32_t groupCount = 0;
 //	std::cout << __FILE__ << " " << __LINE__ << std::endl;
+	//each lower coverage arm merges into the first higher arm that passes the length, coverage ratio and error checks
 	for(auto & group : groupedNodes){
-
-//		std::cout << "\tgroup.second.size(): " << group.second.size() << std::endl;
-		// if there are only two nodes in the group, process them
-		if(2 == group.second.size()){
-			// ++groupCount;
-			if(uAbsdiff(group.second.front()->k_.length(), group.second.back()->k_.length()) > 20){
-				continue;
+		if(group.second.size() < 2){
+			continue;
+		}
+		njh::sort(group.second, [](const std::shared_ptr<node> & node1, const std::shared_ptr<node> & node2){
+			if(node1->cnt_ == node2->cnt_){
+				return node1->k_.length() < node2->k_.length();
+			}else{
+				return node1->cnt_ > node2->cnt_;
 			}
-//			std::cout << "groupCount: " << groupCount << std::endl;
-//			for(const auto & n : group.second){
-//				std::cout << "\t" << n->k_.size() << std::endl;
-//			}
-
-			//sort the two nodes so that the front node is the higher read count than the 2nd one
-			njh::sort(group.second, [](const std::shared_ptr<node> & node1, const std::shared_ptr<node> & node2){
-				if(node1->cnt_ == node2->cnt_){
-					return node1->k_.length() < node2->k_.length();
-				}else{
-					return node1->cnt_ > node2->cnt_;
+		});
+		bool allLong = std::all_of(group.second.begin(), group.second.end(),
+				[this](const std::shared_ptr<node> & n){ return n->k_.length() > 2 * klen_; });
+		std::vector<double> covs;
+		for(const auto & n : group.second){
+			double approx = static_cast<double>(n->cnt_)/(n->k_.length() - klen_ + 1);
+			if(allLong){
+				approx = CoverageEstimator::estimateCov(n->k_, MetaDataInName(), *this).minCov_.avgCov_;
+			}
+			covs.emplace_back(approx);
+		}
+		for(uint32_t low = group.second.size() - 1; low > 0; --low){
+			const auto & back = group.second[low];
+			for(uint32_t high = 0; high < low; ++high){
+				const auto & front = group.second[high];
+				if(!front->on_ || uAbsdiff(front->k_.length(), back->k_.length()) > 20 || covs[high]/covs[low] < freqMultiCutOff){
+					continue;
 				}
-			});
-
-			/**@todo optimize this coverage comparison, this starts to become non-optimal way of
-			 *  estimating coverage when there are one base indel which is bad since that's the whole point of this function lol*/
-//			std::cout << __FILE__ << " " << __LINE__ << std::endl;
-			// get the approximate coverage of the two nodes
-			double approxPerBaseCoverageNode1 = static_cast<double>(group.second.front()->cnt_)/(group.second.front()->k_.length() - klen_ + 1);
-			double approxPerBaseCoverageNode2 = static_cast<double>(group.second.back()->cnt_)/(group.second.back()->k_.length() - klen_ + 1);
-//			std::cout << "\tNode1 length: " << group.second.front()->k_.length() << std::endl;
-//			std::cout << "\tNode2 length: " << group.second.back()->k_.length() << std::endl;
-//			std::cout << "\tNode1 approxPerBaseCoverageNode1: " << approxPerBaseCoverageNode1 << std::endl;
-//			std::cout << "\tNode2 approxPerBaseCoverageNode2: " << approxPerBaseCoverageNode2 << std::endl;
-//			std::cout << "\tNode1 group.second.front()->cnt_: " << group.second.front()->cnt_ << std::endl;
-//			std::cout << "\tNode2 group.second.back()->cnt_ : " << group.second.back()->cnt_ << std::endl;
-//			auto estCovNode1 = CoverageEstimator::estimateCov(group.second.front()->k_, MetaDataInName(), estimatingCovGraph);
-//			auto estCovNode2 = CoverageEstimator::estimateCov(group.second.back()->k_, MetaDataInName(), estimatingCovGraph);
-//			auto estCovNode1 = CoverageEstimator::estimateCov(group.second.front()->k_, MetaDataInName(), *this);
-//			auto estCovNode2 = CoverageEstimator::estimateCov(group.second.back()->k_, MetaDataInName(), *this);
-//			std::cout << "\tNode1 estCovNode1.minCov_.avgCov_: " << estCovNode1.minCov_.avgCov_ << std::endl;
-//			std::cout << "\tNode2 estCovNode2.minCov_.avgCov_: " << estCovNode2.minCov_.avgCov_ << std::endl;
-//			if(group.second.front()->k_.length() == 80 && group.second.back()->k_.length() == 81){
-//				std::cout << "pos\tcoverage" << std::endl;
-//				for(const auto & pos : iter::range(estCovNode1.allCounts_.size())){
-//					std::cout << pos << "\t" << estCovNode1.allCounts_[pos] << std::endl;
-//				}
-//				std::cout << "pos\tcoverage\tminPos\tsdCov\tavgCov\tstart\tend\tallCounts.size()" << "\n";
-//				for(const auto & estCovPos : iter::range(estCovNode1.coverageInfos_.size())){
-//					auto pos = estCovNode1.coverageInfos_[estCovPos].pos_;
-//					std::cout << pos
-//							<< "\t" << estCovNode1.allCounts_[pos]
-//							<< "\t" << estCovNode1.coverageInfos_[estCovPos].minPos_
-//							<< "\t" << estCovNode1.coverageInfos_[estCovPos].sdCov_
-//							<< "\t" << estCovNode1.coverageInfos_[estCovPos].avgCov_
-//							<< "\t" << (pos + 1 > estimatingCovGraph.klen_ ? pos + 1 - estimatingCovGraph.klen_: 0)
-//							<< "\t" << pos + 1
-//							<< "\t" << estCovNode1.allCounts_.size() << std::endl;
-//				}
-//				std::cout << "pos\tcoverage" << std::endl;
-//				for(const auto & pos : iter::range(estCovNode2.allCounts_.size())){
-//					std::cout << pos << "\t" << estCovNode2.allCounts_[pos] << std::endl;
-//				}
-//				std::cout << "pos\tcoverage\tminPos\tsdCov\tavgCov\tstart\tend\tallCounts.size()" << "\n";
-//				for(const auto & estCovPos : iter::range(estCovNode2.coverageInfos_.size())){
-//					auto pos = estCovNode2.coverageInfos_[estCovPos].pos_;
-//					std::cout << pos
-//							<< "\t" << estCovNode2.allCounts_[pos]
-//							<< "\t" << estCovNode2.coverageInfos_[estCovPos].minPos_
-//							<< "\t" << estCovNode2.coverageInfos_[estCovPos].sdCov_
-//							<< "\t" << estCovNode2.coverageInfos_[estCovPos].avgCov_
-//							<< "\t" << (pos + 1 > estimatingCovGraph.klen_ ? pos + 1 - estimatingCovGraph.klen_: 0)
-//							<< "\t" << pos + 1
-//							<< "\t" << estCovNode2.allCounts_.size() << std::endl;
-//				}
-//			}
-//
-//			std::cout << __FILE__ << " " << __LINE__ << std::endl;
-//			std::cout << __FILE__ << " " << __LINE__ << std::endl;
-//			std::cout << "group.second.front()->k_: " << group.second.front()->k_ << std::endl;
-//			std::cout << "group.second.back()->k_: " << group.second.back()->k_ << std::endl;
-//
-//			std::cout << njh::bashCT::cyan;
-//			std::cout << "\tapproxPerBaseCoverageNode1: " << approxPerBaseCoverageNode1<< std::endl;
-//			std::cout << "\tapproxPerBaseCoverageNode2: " << approxPerBaseCoverageNode2<< std::endl;
-//			std::cout << "\tapproxPerBaseCoverageNode1/approxPerBaseCoverageNode2: " << approxPerBaseCoverageNode1/approxPerBaseCoverageNode2<< std::endl;
-//			std::cout << njh::bashCT::reset;
-			if(group.second.front()->k_.length() > 2 * klen_ && group.second.back()->k_.length() > 2 * klen_){
-				//node1
-				auto estCovNode1 = CoverageEstimator::estimateCov(group.second.front()->k_, MetaDataInName(), *this);
-				approxPerBaseCoverageNode1 = estCovNode1.minCov_.avgCov_;
-//				std::cout << __FILE__ << " " << __LINE__ << std::endl;
-			}
-			if(group.second.front()->k_.length() > 2 * klen_ && group.second.back()->k_.length() > 2 * klen_){
-				//node2
-				auto estCovNode2 = CoverageEstimator::estimateCov(group.second.back()->k_, MetaDataInName(), *this);
-				approxPerBaseCoverageNode2 = estCovNode2.minCov_.avgCov_;
-//				std::cout << __FILE__ << " " << __LINE__ << std::endl;
-			}
-//			std::cout << __FILE__ << " " << __LINE__ << std::endl;
-//			std::cout << njh::bashCT::red;
-//			std::cout << "\tapproxPerBaseCoverageNode1: " << approxPerBaseCoverageNode1<< std::endl;
-//			std::cout << "\tapproxPerBaseCoverageNode2: " << approxPerBaseCoverageNode2<< std::endl;
-//			std::cout << "\tapproxPerBaseCoverageNode1/approxPerBaseCoverageNode2: " << approxPerBaseCoverageNode1/approxPerBaseCoverageNode2<< std::endl;
-//			std::cout << njh::bashCT::reset;
-//			std::cout << std::endl;
-			//if the coverage of the second node is approximately homopolymerIndelCollapseFreqMultiplier_ times less than node one, compare them
-			if(approxPerBaseCoverageNode1/approxPerBaseCoverageNode2 >= freqMultiCutOff){
-//				std::cout << "\t" << "uAbsdiff(group.second.front()->k_.length(), group.second.back()->k_.length()) : " << uAbsdiff(group.second.front()->k_.length(), group.second.back()->k_.length())  << std::endl;
-				if(uAbsdiff(group.second.front()->k_.length(), group.second.back()->k_.length()) <= 20){
-	//					std::cout << "std::max(group.second.front()->k_.length(), group.second.back()->k_.length()): " << std::max(group.second.front()->k_.length(), group.second.back()->k_.length()) << std::endl;
-					//compare the two nodes
-					aligner alignerObj(std::max(group.second.front()->k_.length(), group.second.back()->k_.length()), gapScoringParameters(5,1,5,1,5,1));
-					//aligner alignerObj(std::max(group.second.front()->k_.length(), group.second.back()->k_.length()), gapScoringParameters(5,1,0,0,0,0));
-
-					alignerObj.countEndGaps_ = true;
-					alignerObj.weighHomopolymers_ = true;
-					alignerObj.alignRegGlobal(seqInfo("1", group.second.front()->k_),
-							seqInfo("2", group.second.back()->k_));
-					alignerObj.profileAlignment(
-							seqInfo("1", group.second.front()->k_),
-							seqInfo("2", group.second.back()->k_), false, false, false);
-	//					//uncomment for debugging purposes
-	//					alignerObj.alignObjectA_.seqBase_.outPutSeqAnsi(std::cout);
-	//					alignerObj.alignObjectB_.seqBase_.outPutSeqAnsi(std::cout);
-	//					std::cout << "allowableErrorForHPIndexCollapse_.passErrorProfile(alignerObj.comp_): " << njh::colorBool(allowableErrorForHPIndexCollapse_.passErrorProfile(alignerObj.comp_)) << std::endl;
-					if(errorAllowed.passErrorProfile(alignerObj.comp_)){
-						modifiedNodes = true;
-						//add in the other node's read names
-						group.second.front()->inReadNamesIdx_.insert(
-								group.second.back()->inReadNamesIdx_.begin(),
-								group.second.back()->inReadNamesIdx_.end());
-						if(!group.second.front()->headless()){
-	//							std::cout << __FILE__ << " " << __LINE__ << std::endl;
-	//							std::cout << "\tgroup.second.front()->getFirstOnHeadEdge()->inReadNamesIdx_.size(): " << group.second.front()->getFirstOnHeadEdge()->inReadNamesIdx_.size() << std::endl;
-							group.second.front()->getFirstOnHeadEdge()->cnt_ += group.second.back()->getFirstOnHeadEdge()->cnt_;
-							group.second.front()->getFirstOnHeadEdge()->inReadNamesIdx_.insert(
-									group.second.back()->getFirstOnHeadEdge()->inReadNamesIdx_.begin(),
-									group.second.back()->getFirstOnHeadEdge()->inReadNamesIdx_.end());
-	//							std::cout << "\tgroup.second.front()->getFirstOnHeadEdge()->inReadNamesIdx_.size(): " << group.second.front()->getFirstOnHeadEdge()->inReadNamesIdx_.size() << std::endl;
-						}
-						if(!group.second.front()->tailless()){
-	//							std::cout << __FILE__ << " " << __LINE__ << std::endl;
-	//							std::cout << "\tgroup.second.front()->getFirstOnTailEdge()->inReadNamesIdx_.size(): " << group.second.front()->getFirstOnTailEdge()->inReadNamesIdx_.size() << std::endl;
-							group.second.front()->getFirstOnTailEdge()->cnt_ += group.second.back()->getFirstOnTailEdge()->cnt_;
-							group.second.front()->getFirstOnTailEdge()->inReadNamesIdx_.insert(
-									group.second.back()->getFirstOnTailEdge()->inReadNamesIdx_.begin(),
-									group.second.back()->getFirstOnTailEdge()->inReadNamesIdx_.end());
-	//							std::cout << "\tgroup.second.front()->getFirstOnTailEdge()->inReadNamesIdx_.size(): " << group.second.front()->getFirstOnTailEdge()->inReadNamesIdx_.size() << std::endl;
-
-						}
-						// consider adding the count of the other node
-						// now turn off the node and it's edges
-						group.second.back()->on_ = false;
-						if(!group.second.back()->headless()){
-							group.second.back()->getFirstOnHeadEdge()->on_ = false;
-						}
-						if(!group.second.back()->tailless()){
-							group.second.back()->getFirstOnTailEdge()->on_ = false;
-						}
-					}
+				aligner alignerObj(std::max(front->k_.length(), back->k_.length()), gapScoringParameters(5,1,5,1,5,1));
+				alignerObj.countEndGaps_ = true;
+				alignerObj.weighHomopolymers_ = true;
+				alignerObj.alignRegGlobal(seqInfo("1", front->k_), seqInfo("2", back->k_));
+				alignerObj.profileAlignment(seqInfo("1", front->k_), seqInfo("2", back->k_), false, false, false);
+				if(!errorAllowed.passErrorProfile(alignerObj.comp_)){
+					continue;
 				}
+				modifiedNodes = true;
+				front->inReadNamesIdx_.insert(back->inReadNamesIdx_.begin(), back->inReadNamesIdx_.end());
+				if(!front->headless()){
+					front->getFirstOnHeadEdge()->cnt_ += back->getFirstOnHeadEdge()->cnt_;
+					front->getFirstOnHeadEdge()->inReadNamesIdx_.insert(
+							back->getFirstOnHeadEdge()->inReadNamesIdx_.begin(),
+							back->getFirstOnHeadEdge()->inReadNamesIdx_.end());
+				}
+				if(!front->tailless()){
+					front->getFirstOnTailEdge()->cnt_ += back->getFirstOnTailEdge()->cnt_;
+					front->getFirstOnTailEdge()->inReadNamesIdx_.insert(
+							back->getFirstOnTailEdge()->inReadNamesIdx_.begin(),
+							back->getFirstOnTailEdge()->inReadNamesIdx_.end());
+				}
+				back->on_ = false;
+				if(!back->headless()){
+					back->getFirstOnHeadEdge()->on_ = false;
+				}
+				if(!back->tailless()){
+					back->getFirstOnTailEdge()->on_ = false;
+				}
+				break;
 			}
 		}
 	}
-//	//
 	if (modifiedNodes) {
 		//remove off nodes;
 		removeOffNodes();
