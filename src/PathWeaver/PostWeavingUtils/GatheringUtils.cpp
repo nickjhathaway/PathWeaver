@@ -473,8 +473,8 @@ SeqGatheringFromPathWeaver::gatherSeqsAndSortByTargetRes SeqGatheringFromPathWea
 		}
 		//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 
-		sleep(5); //have to sleep for at least one second or the index is going to be the same age as the file
-		SeqInput::buildIndex(SeqIOOptions::genFastaIn(ret.allSeqFnp));
+		//build the index once here, before threads read the file with it (they would each rebuild one that's missing or out of date)
+		SeqInput::ensureIndexIsCurrent(SeqIOOptions::genFastaIn(ret.allSeqFnp));
 		//std::cout << __FILE__ << " " << __LINE__ << std::endl;
 
 
@@ -561,9 +561,8 @@ SeqGatheringFromPathWeaver::processedGatherSeqsMetaRes SeqGatheringFromPathWeave
 		njh::concurrent::runVoidFunctionThreaded(filterBasedOnMeta, corePars_.numThreads);
 
 		writer.closeOut();
-		sleep(5); //have to sleep for at least one second or the index is going to be the same age as the file
-
-		SeqInput::buildIndex(SeqIOOptions::genFastaIn(ret.allSeqFnp));
+		//build the index once here, before threads read the file with it (they would each rebuild one that's missing or out of date)
+		SeqInput::ensureIndexIsCurrent(SeqIOOptions::genFastaIn(ret.allSeqFnp));
 
 	} else {
 		ret.seqsLocations = gatheredRes.seqsLocations;

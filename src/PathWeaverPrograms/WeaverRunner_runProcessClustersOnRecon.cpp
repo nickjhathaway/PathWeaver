@@ -641,13 +641,20 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 				}
 			}
 			allBasicInfo << njh::conToStr(allColumns, "\t") << "\n";
-			njh::concurrent::LockableVec<bfs::path> dirQueue(directories);
+			//the rows are written in the order of directories no matter which thread finishes first: each directory's rows wait
+			//in pendingRows until every directory before it has been written
+			std::vector<uint32_t> dirPositions(directories.size());
+			njh::iota<uint32_t>(dirPositions, 0);
+			njh::concurrent::LockableVec<uint32_t> dirQueue(dirPositions);
+			std::map<uint32_t, std::string> pendingRows;
+			uint32_t nextDirToWrite = 0;
 			std::function<void()> gatherAllBasicInfoFiles = [
-				&allBasicInfo,&allBasicInfoMut,
+				&allBasicInfo,&allBasicInfoMut,&pendingRows,&nextDirToWrite,&directories,
 				&dirQueue, &allColumns, &chromRenamingKey, rawGatherPars](){
-				bfs::path dir;
-				std::stringstream tabOut;
-				while(dirQueue.getVal(dir)){
+				uint32_t dirPos = 0;
+				while(dirQueue.getVal(dirPos)){
+					const auto & dir = directories[dirPos];
+					std::stringstream tabOut;
 					auto basicFnp = njh::files::make_path(dir, "final", "basicInfoPerRegion.tab.txt");
 					if(bfs::exists(basicFnp)){
 						TableIOOpts currentTabOpts(InOptions(basicFnp), "\t", true);
@@ -679,16 +686,14 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 							}
 						}
 					}
-					//write out once the buffer is over 8mb
-					if (tabOut.tellp() > 8 * 1024 * 1024) {
-						std::lock_guard<std::mutex> lock(allBasicInfoMut);
-						allBasicInfo << tabOut.str();
-						tabOut.str("");
-					}
-				}
-				{
 					std::lock_guard<std::mutex> lock(allBasicInfoMut);
-					allBasicInfo << tabOut.str();
+					pendingRows.emplace(dirPos, tabOut.str());
+					//write every directory that's now next in line
+					for(auto next = pendingRows.find(nextDirToWrite); pendingRows.end() != next; next = pendingRows.find(nextDirToWrite)){
+						allBasicInfo << next->second;
+						pendingRows.erase(next);
+						++nextDirToWrite;
+					}
 				}
 			};
 			njh::concurrent::runVoidFunctionThreaded(gatherAllBasicInfoFiles, masterPopClusPars.numThreads);
@@ -786,8 +791,8 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 
 	auto allSeqsFnp = processedGatherRes.allSeqFnp;
 	auto allSeqsFnpIn = SeqIOOptions::genFastaIn(allSeqsFnp);
-	sleep(3); //have to sleep before building index
-	SeqInput::buildIndex(allSeqsFnpIn);
+	//make sure the index is current before the target threads read the file with it (they would each rebuild one that's missing or out of date)
+	SeqInput::ensureIndexIsCurrent(allSeqsFnpIn);
 	allSeqsFnpIn.processed_ = true;
 	////std::cout << __FILE__ << " " << __LINE__ << std::endl;
 
