@@ -41,9 +41,29 @@
 #include "PathWeaver/seqToolsUtils/HaplotypeLocator.hpp"
 #include "PathWeaver/PathFinding.h"
 
+#include <fcntl.h>
+#include <unistd.h>
 
 
 namespace njhseq {
+
+namespace {
+
+/**@brief Ask the system to drop its cached copy of a file so the next read comes from the disk or server
+ */
+void dropCachedFile(const bfs::path & fnp) {
+#if defined(__linux__)
+	const int fd = ::open(fnp.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+		::close(fd);
+	}
+#else
+	(void) fnp;
+#endif
+}
+
+}  // namespace
 
 
 
@@ -188,6 +208,10 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	setUp.processDirectoryOutputName(true);
 	bool writeOutLogs = false;
 	setUp.setOption(writeOutLogs, "--writeOutLogs", "Write Out Logs");
+	uint32_t bamReadRetries = 3;
+	uint32_t bamReadRetryWait = 5;
+	setUp.setOption(bamReadRetries, "--bamReadRetries", "Times to reopen the bam and try a region again after failing to read from the bam");
+	setUp.setOption(bamReadRetryWait, "--bamReadRetryWait", "Seconds to wait before the first of the --bamReadRetries, doubles with each retry");
 
 	setUp.finishSetUp(std::cout);
 	setUp.startARunLog(setUp.pars_.directoryName_);
@@ -330,7 +354,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
           &ignoreFailedTrim, &genomeFnp2bit,
           &writeOutLogs, &expandEndRegions, &expandRegionBy,
           &regInfosByUID, &noTrim, &subNumThreads,
-          &bamPool,
+          &bamPool, &bamReadRetries, &bamReadRetryWait,
           &allFinalWriter, &allPartialWriter, &allFinalWriterMut, &allPartialWriterMut,
           &keepTemporaryFiles, &brInvestor, chroms_in_bam_header](const HaploPathFinder::ExtractParams &inputPars) {
     std::string regionName;
@@ -339,6 +363,37 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
     const bfs::path bamFnp = setUp.pars_.ioOptions_.firstName_;
     TwoBit::TwoBitFile tReader(genomeFnp2bit);
     auto bamReader = bamPool.popReader();
+    //after one failed read every later read of the open bam fails too, so it has to be reopened before it's used again
+    bool bamNeedsReopen = false;
+    auto extractReads = [&](const OutOptions & outOpts, const std::vector<GenomicRegion> & regions,
+                            const BamExtractor::extractReadsWtihCrossRegionMappingPars & extractPars) {
+      for (uint32_t attempt = 0;; ++attempt) {
+        try {
+          if (bamNeedsReopen) {
+            dropCachedFile(bamFnp);
+            if (!bamReader->Open(bamFnp.string()) || !bamReader->LocateIndex()) {
+              throw BamReadError{"couldn't reopen " + bamFnp.string() + ": " + bamReader->GetErrorString()};
+            }
+            bamNeedsReopen = false;
+          }
+          auto attemptOutOpts = outOpts;
+          if (attempt > 0) {
+            //the failed attempt left incomplete files under its own name
+            attemptOutOpts.outFilename_ = outOpts.outFilename_.string() + "_retry" + estd::to_string(attempt);
+          }
+          return bExtractor.extractReadsWtihCrossRegionMapping(*bamReader, attemptOutOpts, regions, extractPars);
+        } catch (const BamReadError & e) {
+          bamNeedsReopen = true;
+          if (attempt >= bamReadRetries) {
+            throw;
+          }
+          const std::chrono::seconds wait(static_cast<uint64_t>(bamReadRetryWait) << std::min<uint32_t>(attempt, 10));
+          std::cerr << njh::pasteAsStr("PathWeaver region bamReadRetry: ", regionName, ": retry ", attempt + 1, " of ", bamReadRetries,
+                                       " in ", wait.count(), "s: ", e.what(), "\n") << std::flush;
+          std::this_thread::sleep_for(wait);
+        }
+      }
+    };
     while (regionsQueue.getVal(regionName)) {
       HaploPathFinder::ExtractParams parsForRegion = inputPars;
       parsForRegion.pFinderPars_.numThreads = subNumThreads;
@@ -418,8 +473,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
           perBaseCoverage = parsForRegion.maxPerBaseCoverage;
         }
 
-        auto regionExtracted = bExtractor.extractReadsWtihCrossRegionMapping(
-                *bamReader, extractedOpts.out_, regionsUsed, parsForRegion.bamExtractPars_);
+        auto regionExtracted = extractReads(extractedOpts.out_, regionsUsed, parsForRegion.bamExtractPars_);
         //record strand-bias k-mer correction activity for the basic info table (counts are per extraction, shared by the regions extracted together)
         for(auto & reg : regInfo){
           reg->strandBiasKmerCorrectionPasses_ = regionExtracted.strandBiasKmerCorrectionPasses_;
@@ -1025,7 +1079,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
       } catch (std::exception &e) {
 //				std::cout << e.what() << std::endl;
         logValue["exception-" + regionName] = e.what();
-        addRegionError(regionName, "assemblyFailed", e.what());
+        addRegionError(regionName, nullptr != dynamic_cast<const BamReadError *>(&e) ? "bamReadFailed" : "assemblyFailed", e.what());
         auto finalInfoRegionDir = njh::files::make_path(finalDirectory,
                                                         regionName);
         if (bfs::exists(finalInfoRegionDir)) {
@@ -1231,6 +1285,14 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 					<< "\t" << regionError.type_
 					<< "\t" << regionError.message_ << "\n";
 		}
+	}
+	//these regions would otherwise look like they just didn't assemble, so fail to let the sample be run again
+	const auto bamReadFailures = std::count_if(regionErrors.begin(), regionErrors.end(),
+			[](const RegionError & regionError){ return "bamReadFailed" == regionError.type_; });
+	if(bamReadFailures > 0){
+		std::cerr << "PathWeaver error, failed to read " << bamReadFailures << " of " << regionNames.size() << " regions from "
+				<< setUp.pars_.ioOptions_.firstName_.string() << ", see regionErrors.tab.txt" << std::endl;
+		return 1;
 	}
 	return 0;
 }
