@@ -243,7 +243,7 @@ bool KmerPathwayGraphDev::collapseOneBaseIndelsNodes(KmerPathwayGraphDev & estim
 //			std::cout << __FILE__ << " " << __LINE__ << std::endl;
 			// get the approximate coverage of the two nodes
 			for(uint32_t nodePos = 1; nodePos < group.second.size(); ++nodePos){
-				if(uAbsdiff(group.second[0]->k_.length(), group.second[1]->k_.length()) > 10){
+				if(uAbsdiff(group.second[0]->k_.length(), group.second[nodePos]->k_.length()) > 10){
 					continue;
 				}
 				double approxPerBaseCoverageNode1 = static_cast<double>(group.second[0]->cnt_)/(group.second[0]->k_.length() - klen_ + 1);
