@@ -25,6 +25,7 @@
  //
 
 #include "HaploPathFinder.hpp"
+#include "PathWeaver/PathFinding/WayFindingUtils/TandemRepeatUtils.hpp"
 
 namespace njhseq {
 
@@ -125,6 +126,41 @@ void HaploPathFinder::PathFinderCorePars::setTandemRepeatHandlingOptions(seqSetU
   setUp.setOption(finalTandemOccurenceCutOff_, "--finalTandemOccurenceCutOff", "Don't Collapse Final Determined Tandems");
 	setUp.setOption(useSmallerThanKlenExpandedPositions_, "--useSmallerThanKlenExpandedPositions", "Use Smaller Than Klen Expanded Positions");
 
+}
+
+void HaploPathFinder::PathFinderCorePars::setLongRepeatOptions(seqSetUp & setUp){
+	bool doNotAdjustForLongRepeats = false;
+	setUp.setOption(doNotAdjustForLongRepeats, "--doNotAdjustForLongRepeats",
+			"By default regions with a long di- or trinucleotide repeat in any of the reference sequences also try higher occurrence cut offs, to handle PCR stutter, this turns that off");
+	adjustForLongRepeats_ = !doNotAdjustForLongRepeats;
+	setUp.setOption(longDinucleotideRepeatCutOff_, "--longDinucleotideRepeatCutOff", "The length (bp) of a dinucleotide repeat to count as long");
+	setUp.setOption(longTrinucleotideRepeatCutOff_, "--longTrinucleotideRepeatCutOff", "The length (bp) of a trinucleotide repeat to count as long");
+	setUp.setOption(longRepeatKmerKOcurrenceCutOffs_, "--longRepeatKmerKOcurrenceCutOffs", "Occurrence cut offs to add to --kmerKOcurrenceCutOffs for regions with long repeats");
+	setUp.setOption(longRepeatAutoDetermineKCutsPercentages_, "--longRepeatAutoDetermineKCutsPercentages", "Percentages to add to --autoDetermineKCutsPercentages for regions with long repeats");
+	setUp.setOption(longRepeatPercentOfInputReadsUsedForOptimization_, "--longRepeatPercentOfInputReadsUsedForOptimization", "--percentOfInputReadsUsedForOptimization for regions with long repeats, if it's lower");
+}
+
+bool HaploPathFinder::PathFinderCorePars::hasLongRepeat(const std::string & seq) const {
+	return getLongestRepeatLen(seq, 2) >= longDinucleotideRepeatCutOff_ ||
+				 getLongestRepeatLen(seq, 3) >= longTrinucleotideRepeatCutOff_;
+}
+
+bool HaploPathFinder::PathFinderCorePars::adjustIfLongRepeatsInInputSeqs(){
+	if(!adjustForLongRepeats_ || adjustedForLongRepeats_){
+		return false;
+	}
+	for(const auto & seq : inputSeqs){
+		if(hasLongRepeat(seq.seq_)){
+			std::set<uint32_t> cutOffs(kmerKOcurrenceCutOffs.begin(), kmerKOcurrenceCutOffs.end());
+			cutOffs.insert(longRepeatKmerKOcurrenceCutOffs_.begin(), longRepeatKmerKOcurrenceCutOffs_.end());
+			kmerKOcurrenceCutOffs.assign(cutOffs.begin(), cutOffs.end());
+			autoDetermineKCutsPercentages.insert(longRepeatAutoDetermineKCutsPercentages_.begin(), longRepeatAutoDetermineKCutsPercentages_.end());
+			percentOfInputReadsUsedForOptimization = std::min(percentOfInputReadsUsedForOptimization, longRepeatPercentOfInputReadsUsedForOptimization_);
+			adjustedForLongRepeats_ = true;
+			return true;
+		}
+	}
+	return false;
 }
 
 void HaploPathFinder::PathFinderCorePars::setOptimizationParameters(seqSetUp & setUp){
@@ -791,6 +827,7 @@ Json::Value HaploPathFinder::PathFinderCorePars::toJson() const{
 	ret["optKcutStop"] = njh::json::toJson(optKcutStop);
 	ret["optKcutStep"] = njh::json::toJson(optKcutStep);
 	ret["kmerKOcurrenceCutOffs"] = njh::json::toJson(kmerKOcurrenceCutOffs);
+	ret["adjustedForLongRepeats_"] = njh::json::toJson(adjustedForLongRepeats_);
 	ret["forceFullKcutOptimize_"] = njh::json::toJson(forceFullKcutOptimize_);
 	ret["kCutOptimizationAttempts"] = njh::json::toJson(kCutOptimizationAttempts);
 	ret["optimizeNodeSizeCutOff_"] = njh::json::toJson(optimizeNodeSizeCutOff_);

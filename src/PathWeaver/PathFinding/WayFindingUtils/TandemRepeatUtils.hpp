@@ -34,6 +34,10 @@
 
 namespace njhseq {
 
+/// length of the longest perfect tandem repeat with this unit size, homopolymers aren't counted, partial copies at the end are
+/// @return 0 if there aren't at least two copies
+uint32_t getLongestRepeatLen(const std::string & seq, uint32_t unitSize);
+
 struct StartStopTanPos {
 	StartStopTanPos(uint32_t start, uint32_t stop);
 	uint32_t start_ = std::numeric_limits<uint32_t>::max();

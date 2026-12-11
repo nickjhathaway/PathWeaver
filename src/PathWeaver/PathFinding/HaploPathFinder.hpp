@@ -144,6 +144,16 @@ public:
 		uint32_t finalTandemOccurenceCutOff_ = 2;
 		bool useSmallerThanKlenExpandedPositions_ = false;
 
+		/// PCR stutter in long di- and trinucleotide repeats adds low frequency lengths that tangle the graph, regions
+		/// with one also try higher occurrence cut offs and can pick graphs that use fewer of the reads
+		bool adjustForLongRepeats_ = false;
+		uint32_t longDinucleotideRepeatCutOff_ = 14; //!< bp
+		uint32_t longTrinucleotideRepeatCutOff_ = 21; //!< bp
+		std::vector<uint32_t> longRepeatKmerKOcurrenceCutOffs_{5,10,15,20}; //!< added to kmerKOcurrenceCutOffs
+		std::set<double> longRepeatAutoDetermineKCutsPercentages_{0.05,0.10,0.15,0.20}; //!< added to autoDetermineKCutsPercentages
+		double longRepeatPercentOfInputReadsUsedForOptimization_ = .85;
+		bool adjustedForLongRepeats_ = false; //!< whether adjustIfLongRepeatsInInputSeqs() changed these parameters
+
 		bool addGroups_ = false;
 		bool writeGroupInputNames_ = false;
 
@@ -277,6 +287,11 @@ public:
 		Json::Value toJson() const;
 
 		void setTandemRepeatHandlingOptions(seqSetUp & setUp);
+		void setLongRepeatOptions(seqSetUp & setUp);
+		/// @return true if seq has a long di- or trinucleotide repeat
+		bool hasLongRepeat(const std::string & seq) const;
+		/// @return true if any of inputSeqs has a long di- or trinucleotide repeat and the parameters were adjusted for it
+		bool adjustIfLongRepeatsInInputSeqs();
 		void setOptimizationParameters(seqSetUp & setUp);
 		void setStitchParameters(seqSetUp & setUp);
 		void setOutlierRemovalOptions(seqSetUp & setUp);

@@ -62,7 +62,14 @@ public:
 	static CoverageEstimatedResult estimateCov(const std::string & seq,
 			const MetaDataInName & meta, KmerPathwayGraphDev & estimatingGraph);
 
-
+	/**@brief Whether k-mers can give each sequence its own coverage estimate. A sequence whose k-mers are all in the other
+	 * sequences (e.g. differs only by the length of a repeat longer than the k-mers) gets their coverage as well as its own.
+	 *
+	 * @param seqs the sequences to tell apart
+	 * @param klen the k-mer length used to estimate coverage
+	 * @return false if any sequence has fewer k-mers of its own than a clean indel away from any repeats would give it, klen - 1
+	 */
+	static bool kmersCanTellApart(const std::vector<std::string> & seqs, uint32_t klen);
 
 };
 

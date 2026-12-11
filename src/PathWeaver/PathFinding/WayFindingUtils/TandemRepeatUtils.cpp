@@ -34,6 +34,24 @@
 namespace njhseq {
 
 
+uint32_t getLongestRepeatLen(const std::string & seq, uint32_t unitSize){
+	uint32_t longest = 0;
+	uint32_t matching = 0; //bases in a row that match the base one unit back
+	uint32_t homopolymer = 1; //identical bases in a row
+	for(uint32_t pos = 1; pos < seq.size(); ++pos){
+		homopolymer = seq[pos] == seq[pos - 1] ? homopolymer + 1 : 1;
+		if(pos >= unitSize && seq[pos] == seq[pos - unitSize] && 'N' != seq[pos]){
+			++matching;
+		}else{
+			matching = 0;
+		}
+		if(matching >= unitSize && homopolymer < unitSize){
+			longest = std::max(longest, matching + unitSize);
+		}
+	}
+	return longest;
+}
+
 StartStopTanPos::StartStopTanPos(uint32_t start, uint32_t stop) :
 		start_(start), stop_(stop){
 }

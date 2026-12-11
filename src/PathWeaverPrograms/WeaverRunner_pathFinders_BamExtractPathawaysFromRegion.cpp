@@ -87,6 +87,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	bool keepTemporaryFiles = false;
 	bool writeOutBaseCoveragePerSeq = false;
 	bool reDetermineReadCounts = false;
+	bool doNotAutoReDetermineReadCounts = false;
 
 	bool filterOnBaseCoverage = false;
 	double baseCoverageCutOff = 10;
@@ -130,6 +131,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	//pre-process
 	//tandem repeat
 	masterPars.pFinderPars_.setTandemRepeatHandlingOptions(setUp);
+	masterPars.pFinderPars_.setLongRepeatOptions(setUp);
 	//duplicate seqs handling
 	masterPars.pFinderPars_.removeDuplicatedSequences_ = false;
 	masterPars.pFinderPars_.setDuplicatedSeqHandlingOpts(setUp);
@@ -188,6 +190,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	setUp.setOption(filterOnBaseCoverage, "--filterOnBaseCoverage", "Filter On Base Coverage");
 	setUp.setOption(baseCoverageCutOff, "--baseCoverageCutOff", "Base Coverage Cut Off");
 	setUp.setOption(reDetermineReadCounts, "--reDetermineReadCounts", "Re-determine Read Counts by mapping the recruited sequences back to final sequences");
+	setUp.setOption(doNotAutoReDetermineReadCounts, "--doNotAutoReDetermineReadCounts", "By default regions with more than one final sequence re-estimate coverage by mapping reads back when there's a long di- or trinucleotide repeat or when k-mers can't tell the final sequences apart, this turns that off");
 	setUp.setOption(writeOutBaseCoveragePerSeq, "--writeOutBaseCoveragePerSeq", "Write Out Base Coverage Per Seq");
 	setUp.setOption(keepTemporaryFiles, "--keepTemporaryFiles", "Keep Temporary Files, by default only the final calls are kept");
 	masterPars.bamExtractPars_.writeAll_ = keepTemporaryFiles;
@@ -349,7 +352,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
   std::function<void(const HaploPathFinder::ExtractParams &)> extractPathway;
   extractPathway = [&meta, &regionsQueue, &jLog, &refDir, &addRegionError,
           &finalDirectory, &writeOutBaseCoveragePerSeq, &baseCoverageCutOff,
-          &filterOnBaseCoverage, &reDetermineReadCounts,
+          &filterOnBaseCoverage, &reDetermineReadCounts, &doNotAutoReDetermineReadCounts,
           &setUp, &coverageField,
           &ignoreFailedTrim, &genomeFnp2bit,
           &writeOutLogs, &expandEndRegions, &expandRegionBy,
@@ -431,6 +434,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                                    njh::files::make_path(regionDir, "allRefs.fasta")));
         }
         readVec::getMaxLength(parsForRegion.pFinderPars_.inputSeqs, maxLen);
+        parsForRegion.pFinderPars_.adjustIfLongRepeatsInInputSeqs();
       } else {
         parsForRegion.pFinderPars_.trimToInputSeqs = false;
       }
@@ -571,7 +575,18 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 //									auto finalKeptSeqOpts = SeqIOOptions::genFastaOut(njh::files::make_path(regionDir, sampName, "finalKeptTrimedSeqs.fasta"));
 //									SeqOutput::write(finalSeqsOnClusters, finalKeptSeqOpts);
               auto finalInfoRegionDir = njh::files::make_path(finalDirectory, regionName);
-              if (reDetermineReadCounts) {
+              //k-mers shared between final sequences, like those within long repeats, throw off the k-mer based coverage estimate
+              bool replaceKmerCoverage = false;
+              if (!doNotAutoReDetermineReadCounts && finalSeqsOnClusters.size() > 1) {
+                const auto &finderPars = parsForRegion.pFinderPars_;
+                auto finalSeqStrs = readVec::getSeqs(finalSeqsOnClusters);
+                replaceKmerCoverage =
+                        std::any_of(finalSeqStrs.begin(), finalSeqStrs.end(), [&finderPars](const std::string &seq) { return finderPars.hasLongRepeat(seq); }) ||
+                        std::any_of(finderPars.inputSeqs.begin(), finderPars.inputSeqs.end(), [&finderPars](const seqInfo &seq) { return finderPars.hasLongRepeat(seq.seq_); }) ||
+                        !CoverageEstimator::kmersCanTellApart(finalSeqStrs, finderPars.estimatorKlen);
+              }
+              const auto finalSeqsBeforeReMapping = finalSeqsOnClusters;
+              if (reDetermineReadCounts || replaceKmerCoverage) {
                 njh::files::makeDir(njh::files::MkdirPar{finalInfoRegionDir});
                 readVec::getMaxLength(finalSeqsOnClusters, maxLen);
 
@@ -830,7 +845,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     uniqueMapFrac[clus.seqBase_.name_] = uniqueSeqs[clus.seqBase_.name_].size() / totalUniques;
                   } else {
                     /**@todo might want to use a different amount or just get rid of the read, worried about low coverage*/
-                    uniqueMapFrac[clus.seqBase_.name_] = 1 / totalUniques;
+                    uniqueMapFrac[clus.seqBase_.name_] = totalUniques > 0 ? 1 / totalUniques : 1;
                   }
                 }
                 //filter in case mate was already found
@@ -938,6 +953,25 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                   MetaDataInName nameMeta(finalSeqsOnClusters[bCov.first].seqBase_.name_);
                   nameMeta.addMeta("meanBaseCoverage", meanCoverage, true);
                   nameMeta.resetMetaInName(finalSeqsOnClusters[bCov.first].seqBase_.name_);
+                }
+                if (replaceKmerCoverage) {
+                  bool allHaveReads = true;
+                  for (const auto &clus: finalSeqsOnClusters) {
+                    if (!MetaDataInName(clus.seqBase_.name_).containsMeta("meanBaseCoverage")) {
+                      allHaveReads = false;
+                    }
+                  }
+                  if (allHaveReads) {
+                    for (auto &clus: finalSeqsOnClusters) {
+                      MetaDataInName nameMeta(clus.seqBase_.name_);
+                      nameMeta.addMeta("kmerEstimatedPerBaseCoverage", nameMeta.getMeta("estimatedPerBaseCoverage"), true);
+                      nameMeta.addMeta("estimatedPerBaseCoverage", nameMeta.getMeta("meanBaseCoverage"), true);
+                      nameMeta.resetMetaInName(clus.seqBase_.name_);
+                    }
+                  } else if (!reDetermineReadCounts) {
+                    finalSeqsOnClusters = finalSeqsBeforeReMapping;
+                  }
+                  logValue["coverageReEstimatedByMapping"] = allHaveReads;
                 }
                 Json::Value mapCounts;
                 mapCounts["unmappable"] = njh::json::toJson(unmappable);

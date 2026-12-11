@@ -33,6 +33,32 @@ namespace njhseq {
 CoverageEstimator::CovInfoPerPos::CovInfoPerPos() {
 }
 
+bool CoverageEstimator::kmersCanTellApart(const std::vector<std::string> & seqs, uint32_t klen){
+	//the number of sequences each k-mer is found in
+	std::unordered_map<std::string, uint32_t> seqCounts;
+	for(const auto & seq : seqs){
+		std::unordered_set<std::string> kmers;
+		for(uint32_t pos = 0; pos + klen <= seq.size(); ++pos){
+			kmers.emplace(seq.substr(pos, klen));
+		}
+		for(const auto & kmer : kmers){
+			++seqCounts[kmer];
+		}
+	}
+	for(const auto & seq : seqs){
+		uint32_t ownKmers = 0;
+		for(uint32_t pos = 0; pos + klen <= seq.size(); ++pos){
+			if(1 == seqCounts[seq.substr(pos, klen)]){
+				++ownKmers;
+			}
+		}
+		if(ownKmers + 1 < klen){
+			return false;
+		}
+	}
+	return true;
+}
+
 CoverageEstimator::CovInfoPerPos::CovInfoPerPos(uint32_t pos, uint32_t minPos,
 		double sdCov, double avgCov) :
 		pos_(pos), minPos_(minPos), sdCov_(sdCov), avgCov_(avgCov) {
