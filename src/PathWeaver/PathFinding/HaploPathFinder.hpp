@@ -149,8 +149,8 @@ public:
 		bool adjustForLongRepeats_ = false;
 		uint32_t longDinucleotideRepeatCutOff_ = 14; //!< bp
 		uint32_t longTrinucleotideRepeatCutOff_ = 21; //!< bp
-		std::vector<uint32_t> longRepeatKmerKOcurrenceCutOffs_{5,10,15,20}; //!< added to kmerKOcurrenceCutOffs
-		std::set<double> longRepeatAutoDetermineKCutsPercentages_{0.05,0.10,0.15,0.20}; //!< added to autoDetermineKCutsPercentages
+		std::vector<uint32_t> longRepeatKmerKOcurrenceCutOffs_{5,10}; //!< added to kmerKOcurrenceCutOffs
+		std::set<double> longRepeatAutoDetermineKCutsPercentages_{0.05,0.10}; //!< added to autoDetermineKCutsPercentages
 		double longRepeatPercentOfInputReadsUsedForOptimization_ = .85;
 		bool adjustedForLongRepeats_ = false; //!< whether adjustIfLongRepeatsInInputSeqs() changed these parameters
 
