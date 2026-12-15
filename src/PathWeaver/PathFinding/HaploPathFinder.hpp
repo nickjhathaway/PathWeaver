@@ -203,7 +203,6 @@ public:
 		bool trimToInputSeqs = false;
 		bool trimWithGlobalAln = true;
 		bool trimToCircularGenome = false;
-		readVecTrimmer::trimCircularGenomeToRefPars circularTrimPars_;
 
 		bool splitToRecruit_ {false};
 		bool addHeadTailSeqsToRecruit = false;

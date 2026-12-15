@@ -31,3 +31,4 @@
 #include "PathWeaver/PathFinding/WayFindingUtils.h"
 #include "PathWeaver/PathFinding/PathFinders.hpp"
 #include "PathWeaver/PathFinding/CoverageEstimator.hpp"
+#include "PathWeaver/PathFinding/CircularContigTrimmer.hpp"

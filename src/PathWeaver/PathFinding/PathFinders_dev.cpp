@@ -8,6 +8,7 @@
 
 #include "PathFinders.hpp"
 #include "PathWeaver/PathFinding/CoverageEstimator.hpp"
+#include "PathWeaver/PathFinding/CircularContigTrimmer.hpp"
 
 
 
@@ -3825,113 +3826,31 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 
 				Muscler mRunner;
 				if(extractionPars.trimToCircularGenome){
-					std::vector<seqInfo> trimmedOutSeqs;
-					uint64_t maxLen = 0;
 					const auto & trimSeqsVec = extractionPars.trimSeqs.empty() ? extractionPars.inputSeqs : extractionPars.trimSeqs;
-					readVec::getMaxLength(trimSeqsVec, maxLen);
-					readVec::getMaxLength(outSeqs, maxLen);
-					maxLen += extractionPars.circularTrimPars_.extend_ * 2;
-
-
-					aligner alignerObj(maxLen, gapScoringParameters(5,1,0,0,0,0), substituteMatrix(2,-2), false);
-					//alignerObj.processAlnInfoInputNoCheck(njh::files::make_path(workingDir, "trimAlnCache").string(), extractionPars.verbose);
-					std::vector<kmerInfo> inputSeqsKmerInfos;
-					inputSeqsKmerInfos.reserve(trimSeqsVec.size());
-          for(const auto & input : trimSeqsVec){
-						inputSeqsKmerInfos.emplace_back(input.seq_, extractionPars.circularTrimPars_.kmerLength_, false);
+					CircularContigTrimmer::TrimPars circularPars;
+					//a node of the graph shares klen - 1 bases with the next one, so a closed circle's ends repeat by at least that
+					circularPars.minEndOverlap_ = bestResult.runParams_.klen_ - 1;
+					constexpr uint32_t refMatchKmerLen = 7;
+					std::vector<kmerInfo> trimSeqsKmerInfos;
+					trimSeqsKmerInfos.reserve(trimSeqsVec.size());
+					for(const auto & input : trimSeqsVec){
+						trimSeqsKmerInfos.emplace_back(input.seq_, refMatchKmerLen, false);
 					}
 					for(auto & seq : outSeqs){
 						//find best matching ref and trim to that
 						uint32_t bestRefPos = 0;
 						double bestRefScore = 0;
-						if(!trimSeqsVec.empty()){
-							kmerInfo seqKInfo(seq.seq_, extractionPars.circularTrimPars_.kmerLength_, true);
-							for(const auto pos : iter::range(trimSeqsVec.size())){
-								auto forComp = inputSeqsKmerInfos[pos].compareKmers(seqKInfo);
-								if(forComp.second > bestRefScore){
-									bestRefPos = pos;
-									bestRefScore = forComp.second;
-								}
-								auto revComp = inputSeqsKmerInfos[pos].compareKmersRevComp(seqKInfo);
-								if(revComp.second > bestRefScore){
-									bestRefPos = pos;
-									bestRefScore = revComp.second;
-								}
+						const kmerInfo seqKInfo(seq.seq_, refMatchKmerLen, true);
+						for(const auto pos : iter::range(trimSeqsVec.size())){
+							const auto score = std::max(trimSeqsKmerInfos[pos].compareKmers(seqKInfo).second,
+																					trimSeqsKmerInfos[pos].compareKmersRevComp(seqKInfo).second);
+							if(score > bestRefScore){
+								bestRefPos = pos;
+								bestRefScore = score;
 							}
 						}
-
-						seqInfo originalSeq = seq;
-						if(extractionPars.circularTrimPars_.extend_ > 0){
-							seqInfo front;
-							seqInfo back;
-							if(len(seq) > extractionPars.circularTrimPars_.extend_){
-								front = seq.getSubRead(0, extractionPars.circularTrimPars_.extend_);
-								back = seq.getSubRead(len(seq) - extractionPars.circularTrimPars_.extend_);
-							}else{
-								front = seq;
-								back = seq;
-							}
-							// since these are circular seqs check the fronts and back for same seq
-							uint32_t checkLenTo = extractionPars.circularTrimPars_.extendSeqCheckLenTo_;
-							//to adjust for seq len;
-							checkLenTo = std::min<uint32_t>(checkLenTo, len(seq));
-							uint32_t checkLenFrom = extractionPars.circularTrimPars_.extendSeqCheckLenFrom_;
-				//			std::cout << __FILE__ << " " << __LINE__ << std::endl;
-				//			std::cout << "checkLenFrom: " << checkLenFrom << std::endl;
-				//			std::cout << "checkLenTo: " << checkLenTo << std::endl;
-
-							if(checkLenFrom >= checkLenTo){
-								checkLenFrom = checkLenTo - 1;
-							}
-							bool sameSeqFrontBack = false;
-							uint32_t sameSeqSize = std::numeric_limits<uint32_t>::max();
-							for(const auto pos : iter::range(checkLenFrom, checkLenTo)){
-								if(std::equal(seq.seq_.begin(),                  seq.seq_.begin() + pos + 1,
-										          seq.seq_.begin() + len(seq) - pos - 1 )){
-				//					std::cout << "pos: " << pos << std::endl;
-				//					std::cout << "pos + 1: " << pos + 1 << std::endl;
-				//					std::cout << seq.seq_.substr(0, pos + 1) << std::endl;;
-				//					std::cout << seq.seq_.substr(len(seq)-pos - 1, pos + 1) << std::endl;;
-									sameSeqFrontBack = true;
-									sameSeqSize = pos + 1;
-									break;
-								}
-							}
-							if(sameSeqFrontBack){
-								if(len(front) > sameSeqSize){
-									front = front.getSubRead(sameSeqSize);
-									back = front.getSubRead(0, len(back) - sameSeqSize);
-									seq.prepend(back);
-									seq.append(front);
-								}
-							}else{
-								seq.prepend(back);
-								seq.append(front);
-							}
-						}
-						auto circularParsCopy = extractionPars.circularTrimPars_;
-						circularParsCopy.refSeq_ = trimSeqsVec[bestRefPos];
-						auto res = readVecTrimmer::trimCircularGenomeToRef(seq, circularParsCopy, alignerObj);
-						if(extractionPars.circularTrimPars_.extend_ == 0){
-							// if no extension just add results
-							addOtherVec(trimmedOutSeqs, res);
-						}else{
-							if(1 == res.size() && !res.front().on_){
-								//no trim, adding original seq in case it was extended
-								originalSeq.on_ = false;
-								trimmedOutSeqs.emplace_back(originalSeq);
-							}else if(1 == res.size() && res.front().on_){
-								//trimmed to one piece add results
-								addOtherVec(trimmedOutSeqs, res);
-							} else {
-								//there was trimming but not complete, since we extended just trim to the original seq
-								auto res = readVecTrimmer::trimCircularGenomeToRef(originalSeq, circularParsCopy, alignerObj);
-								addOtherVec(trimmedOutSeqs, res);
-							}
-						}
+						CircularContigTrimmer::trimToRef(seq, trimSeqsVec[bestRefPos], circularPars);
 					}
-					outSeqs = trimmedOutSeqs;
-					//alignerObj.processAlnInfoOutputNoCheck(njh::files::make_path(workingDir, "trimAlnCache").string(), extractionPars.verbose);
 				} else if(extractionPars.trimWithGlobalAln){
 					uint64_t maxLen = 0;
 					readVec::getMaxLength(extractionPars.trimSeqs.empty() ? extractionPars.inputSeqs : extractionPars.trimSeqs, maxLen);

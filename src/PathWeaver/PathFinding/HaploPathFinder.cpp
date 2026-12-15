@@ -111,9 +111,6 @@ HaploPathFinder::PathFinderCorePars::PathFinderCorePars(){
 	seqEdgeEntropyTrimPars_.windowStep = 1;
 
 
-	circularTrimPars_.mark_ = true;
-	circularTrimPars_.preferHeader_ = true;
-
 }
 
 void HaploPathFinder::PathFinderCorePars::setTandemRepeatHandlingOptions(seqSetUp & setUp){
@@ -545,8 +542,7 @@ void HaploPathFinder::PathFinderCorePars::setPostProcessTrimmingOpts(seqSetUp & 
 	bool noTrimWithGlobalAln = false;
 	setUp.setOption(noTrimWithGlobalAln, "--noTrimWithGlobalAln", "Trim to the input references with global alignment to input seqs rather than with muscle");
 	trimWithGlobalAln = !noTrimWithGlobalAln;
-	setUp.setOption(trimToCircularGenome, "--trimToCircularGenome", "Trim contigs to the reference assuming ref is circular");
-	setUp.setOption(circularTrimPars_.extend_, "--trimToCircularGenomeExtendAmount", "When trimming to circular reference, extend by this much which can help with trimming");
+	setUp.setOption(trimToCircularGenome, "--trimToCircularGenome", "Trim contigs to the reference assuming ref is circular: a contig whose ends repeat (a closed circle) is rotated to start where the reference does, ends that don't repeat are never joined. Use with --keepCycles, a circle assembled in one piece is a cycle");
 	setUp.setOption(trimEnds, "--trimEnds", "Trim the ends of called haplotypes");
 	setUp.setOption(trimEndsByCoverage, "--trimEndsByCoverage", "Trim Ends By low coverage");
 	setUp.setOption(trimEndsBy, "--trimEndsBy", "Trim Ends By this length when trimming, rather than the kmer length");
