@@ -687,6 +687,8 @@ int WeaverRunner::ExtractPathwaysReadsFallingInMultipleRegions(const njh::progut
 		auto genomeFnp2bit = pars.genomeFnp;
 		genomeFnp2bit.replace_extension(".2bit");
 		pars.bamExtractPars_.softClipFilter_.genome2bit_ = genomeFnp2bit;
+		pars.bamExtractPars_.circularOrigin_.genome2bit_ = genomeFnp2bit;
+		pars.bamExtractPars_.circularOrigin_.on_ = pars.pFinderPars_.trimToCircularGenome;
 	}
 	auto regionExtracted = bExtractor.extractReadsWtihCrossRegionMapping(extractedOpts, regions, pars.bamExtractPars_);
 	{

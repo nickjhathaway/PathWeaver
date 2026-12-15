@@ -40,6 +40,7 @@
 #include "PathWeaver/objects/Meta/CountryMetaData.hpp"
 #include "PathWeaver/seqToolsUtils/HaplotypeLocator.hpp"
 #include "PathWeaver/PathFinding.h"
+#include "PathWeaver/PathFinding/LongContigVariants.hpp"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -269,6 +270,8 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	auto genomeFnp2bit = masterPars.genomeFnp;
 	genomeFnp2bit.replace_extension(".2bit");
 	masterPars.bamExtractPars_.softClipFilter_.genome2bit_ = genomeFnp2bit;
+	masterPars.bamExtractPars_.circularOrigin_.genome2bit_ = genomeFnp2bit;
+	masterPars.bamExtractPars_.circularOrigin_.on_ = masterPars.pFinderPars_.trimToCircularGenome;
 
 
 	njh::LockableJsonLog jLog(njh::files::make_path(setUp.pars_.directoryName_, "extractionLog.json"));
@@ -616,28 +619,23 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
               const auto finalSeqsBeforeReMapping = finalSeqsOnClusters;
               if (reDetermineReadCounts || replaceKmerCoverage) {
                 njh::files::makeDir(njh::files::MkdirPar{finalInfoRegionDir});
-                readVec::getMaxLength(finalSeqsOnClusters, maxLen);
-
                 auto r1Fnp = njh::files::make_path(regionDir, sampName, "filteredExtractedPairs_R1.fastq");
                 auto r2Fnp = njh::files::make_path(regionDir, sampName, "filteredExtractedPairs_R2.fastq");
                 auto singlesFnp = njh::files::make_path(regionDir, sampName, "filteredSingles.fastq");
-                auto getMaxLenFromFile = [&maxLen](const bfs::path &seqFnp) {
+                uint64_t maxReadLen = 0;
+                auto getMaxLenFromFile = [&maxReadLen](const bfs::path &seqFnp) {
                   if (bfs::exists(seqFnp)) {
                     SeqInput reader(SeqIOOptions::genFastqIn(seqFnp));
                     reader.openIn();
                     seqInfo seq;
                     while (reader.readNextRead(seq)) {
-                      readVec::getMaxLength(seq, maxLen);
+                      readVec::getMaxLength(seq, maxReadLen);
                     }
                   }
                 };
                 getMaxLenFromFile(r1Fnp);
                 getMaxLenFromFile(r2Fnp);
                 getMaxLenFromFile(singlesFnp);
-                bool countEndGaps = true;
-                aligner alignerObj(maxLen, gapScoringParameters(5, 1, 5, 1, 5, 1), substituteMatrix(2, -2),
-                                   countEndGaps);
-                alignerObj.weighHomopolymers_ = true;
                 comparison allowableErrors;
                 allowableErrors.oneBaseIndel_ = 0.2;
                 allowableErrors.twoBaseIndel_ = 0.2;
@@ -648,17 +646,29 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 for (const auto refPos: iter::range(finalSeqsOnClusters.size())) {
                   refVariationInfo.emplace_back(finalSeqsOnClusters[refPos].seqBase_);
                 }
-                for (const auto refPos: iter::range(finalSeqsOnClusters.size())) {
-                  for (const auto refSubPos: iter::range(finalSeqsOnClusters.size())) {
-                    if (refPos == refSubPos) {
-                      continue;
+                {
+                  //contigs longer than this are compared without a full alignment, its table would take over 400 MB
+                  constexpr uint32_t longContigLen = 5000;
+                  aligner contigAligner(maxReadLen, gapScoringParameters(5, 1, 5, 1, 5, 1), substituteMatrix(2, -2), true);
+                  contigAligner.weighHomopolymers_ = true;
+                  for (const auto refPos: iter::range(finalSeqsOnClusters.size())) {
+                    for (const auto refSubPos: iter::range(finalSeqsOnClusters.size())) {
+                      if (refPos == refSubPos) {
+                        continue;
+                      }
+                      const auto &otherSeq = finalSeqsOnClusters[refSubPos].seqBase_;
+                      if (std::max(len(refVariationInfo[refPos].seqBase_), len(otherSeq)) > longContigLen) {
+                        LongContigVariants::addMismatches(refVariationInfo[refPos], otherSeq, contigAligner, LongContigVariants::Pars{});
+                      } else {
+                        refVariationInfo[refPos].addVariant(otherSeq, contigAligner, false);
+                      }
                     }
-                    refVariationInfo[refPos].addVariant(finalSeqsOnClusters[refSubPos].seqBase_,
-                                                        alignerObj, false);
                   }
                 }
-                alignerObj.countEndGaps_ = false;
-                alignerObj.setGapScoring(gapScoringParameters(5, 1, 0, 0, 0, 0));
+                //only ever holds a read and the stretches of the contigs it's compared to. The table's edges are reset for
+                //every alignment, so one sized to the contigs would make every read pay for their length
+                aligner alignerObj(maxReadLen * 3, gapScoringParameters(5, 1, 0, 0, 0, 0), substituteMatrix(2, -2), false);
+                alignerObj.weighHomopolymers_ = true;
                 allowableErrors.lqMismatches_ = 2;
                 allowableErrors.hqMismatches_ = 1;
                 allowableErrors.distances_.query_.coverage_ = parsForRegion.bamExtractPars_.percInRegion_;
@@ -687,11 +697,15 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 std::set<std::string> allReadInSamples;
                 std::unordered_map<std::string, std::map<uint32_t, std::unordered_map<std::string, double>>> baseCoverrage;
 
-                //the stretch of a contig a read is aligned to: the diagonals (contig pos - read pos) its k-mers hit at least
-                //a fifth as often as the most hit diagonal, plus a read length either side. Returns [start, end), the whole
-                //contig when the read hits too few k-mers to place it or the stretch covers the whole contig
-                auto getAlignWindow = [&refInfos](const kmerInfo &readInfo, const uint64_t refPos, const uint32_t readLen,
-                                                  const uint32_t refLen) -> std::pair<uint32_t, uint32_t> {
+                //the stretches of a contig a read is aligned to: the diagonals (contig pos - read pos) its k-mers hit at least
+                //a fifth as often as the most hit diagonal, plus a read length either side, as [start, end). Diagonals too far
+                //apart for their stretches to touch, like the copies of a long repeat, are separate stretches. Empty when no
+                //diagonal has enough hits for the read to pass the error cut offs below: in a long AT-rich contig any read
+                //shares k-mers by chance, spread over the whole contig
+                constexpr double minDiagonalHitsFrac = 0.15;
+                auto getAlignWindows = [&refInfos](const kmerInfo &readInfo, const uint64_t refPos, const uint32_t readLen,
+                                                   const uint32_t refLen) {
+                  std::vector<std::pair<uint32_t, uint32_t>> windows;
                   std::unordered_map<int64_t, uint32_t> diagonalHits;
                   for (const auto &readKmer: readInfo.kmers_) {
                     auto refKmer = refInfos[refPos].kmers_.find(readKmer.first);
@@ -708,44 +722,58 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                   for (const auto &diag: diagonalHits) {
                     mostHits = std::max(mostHits, diag.second);
                   }
-                  if (mostHits < 2) {
-                    return {0, refLen};
+                  if (mostHits < 2 || mostHits < minDiagonalHitsFrac * std::min(readLen, refLen)) {
+                    return windows;
                   }
                   const uint32_t minHits = std::max<uint32_t>(2, mostHits / 5);
-                  int64_t minDiag = std::numeric_limits<int64_t>::max();
-                  int64_t maxDiag = std::numeric_limits<int64_t>::min();
+                  std::vector<int64_t> diagonals;
                   for (const auto &diag: diagonalHits) {
                     if (diag.second >= minHits) {
-                      minDiag = std::min(minDiag, diag.first);
-                      maxDiag = std::max(maxDiag, diag.first);
+                      diagonals.emplace_back(diag.first);
                     }
                   }
-                  const int64_t start = std::max<int64_t>(0, minDiag - readLen);
-                  const int64_t end = std::min<int64_t>(refLen, maxDiag + 2 * static_cast<int64_t>(readLen));
-                  if (start >= end || (0 == start && refLen == end)) {
-                    return {0, refLen};
+                  njh::sort(diagonals);
+                  for (const auto diag: diagonals) {
+                    const auto start = static_cast<uint32_t>(std::max<int64_t>(0, diag - readLen));
+                    const auto end = static_cast<uint32_t>(std::min<int64_t>(refLen, diag + 2 * static_cast<int64_t>(readLen)));
+                    if (!windows.empty() && start <= windows.back().second) {
+                      windows.back().second = std::max(windows.back().second, end);
+                    } else {
+                      windows.emplace_back(start, end);
+                    }
                   }
-                  return {static_cast<uint32_t>(start), static_cast<uint32_t>(end)};
+                  return windows;
                 };
-                //aligns a read to the stretch of a contig given by getAlignWindow (profiling the alignment if asked);
-                //returns where that stretch starts in the contig, to add to the contig positions of the alignment
-                auto alignReadToContig = [&getAlignWindow, &finalSeqsOnClusters, &alignerObj](const uint64_t refPos, const seqInfo &read,
-                                                                                               const kmerInfo &readInfo, const bool profile) -> uint32_t {
+                //aligns a read to the stretch of a contig given by getAlignWindows it fits best (profiling the alignment if
+                //asked); returns where that stretch starts in the contig, to add to the contig positions of the alignment, or
+                //-1 when there's nowhere in the contig to align it to
+                auto alignReadToContig = [&getAlignWindows, &finalSeqsOnClusters, &alignerObj](const uint64_t refPos, const seqInfo &read,
+                                                                                                const kmerInfo &readInfo, const bool profile) -> int64_t {
                   const auto &ref = finalSeqsOnClusters[refPos].seqBase_;
-                  const auto window = getAlignWindow(readInfo, refPos, len(read), len(ref));
-                  if (0 == window.first && len(ref) == window.second) {
-                    alignerObj.alignCacheGlobal(ref, read);
-                    if (profile) {
-                      alignerObj.profilePrimerAlignment(ref, read);
-                    }
-                  } else {
-                    const auto refWindow = ref.getSubRead(window.first, window.second - window.first);
-                    alignerObj.alignCacheGlobal(refWindow, read);
-                    if (profile) {
-                      alignerObj.profilePrimerAlignment(refWindow, read);
+                  const auto windows = getAlignWindows(readInfo, refPos, len(read), len(ref));
+                  if (windows.empty()) {
+                    return -1;
+                  }
+                  auto subRef = [&ref](const std::pair<uint32_t, uint32_t> &window) {
+                    return ref.getSubRead(window.first, window.second - window.first);
+                  };
+                  size_t best = 0;
+                  if (windows.size() > 1) {
+                    double bestScore = std::numeric_limits<double>::lowest();
+                    for (const auto pos: iter::range(windows.size())) {
+                      alignerObj.alignCacheGlobal(subRef(windows[pos]), read);
+                      if (alignerObj.parts_.score_ > bestScore) {
+                        bestScore = alignerObj.parts_.score_;
+                        best = pos;
+                      }
                     }
                   }
-                  return window.first;
+                  const auto refWindow = subRef(windows[best]);
+                  alignerObj.alignCacheGlobal(refWindow, read);
+                  if (profile) {
+                    alignerObj.profilePrimerAlignment(refWindow, read);
+                  }
+                  return windows[best].first;
                 };
 
                 //a read has to align over percInRegion of the shorter of itself and the contig it maps to
@@ -779,7 +807,9 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     }
                     //std::cout << __PRETTY_FUNCTION__ << " " << __LINE__ << std::endl;
                     const auto &ref = finalSeqsOnClusters[refPos];
-                    alignReadToContig(refPos, reMapSeq, reMappingSeqInfo, true);
+                    if (alignReadToContig(refPos, reMapSeq, reMappingSeqInfo, true) < 0) {
+                      continue;
+                    }
                     const double requiredQueryCoverage = requiredQueryCovFrac * std::min<double>(len(reMapSeq), len(ref.seqBase_)) / len(reMapSeq);
                     if (alignerObj.comp_.distances_.query_.coverage_ >= requiredQueryCoverage &&
                         allowableErrors.passErrorProfile(alignerObj.comp_)) {
