@@ -182,11 +182,11 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	masterPars.pFinderPars_.addSeqOfSingleHeadAndTailSeqs_ = !dontAddSeqOfSingleHeadAndTailSeqs;
 
 	setUp.setOption(ignoreFailedTrim, "--ignoreFailedTrim", "Keep going with the sequences that span the region when some don't, instead of sending the whole region to partial/; the ones that don't span are written to partial/");
-	bool reEstimateCoverageWithAllContigs = false;
-	setUp.setOption(reEstimateCoverageWithAllContigs, "--reEstimateCoverageWithAllContigs", "When re-estimating coverage by mapping reads back, map to every contig of a region including ones that don't span it, and keep those: with --ignoreFailedTrim spanning contigs go to final/ and the rest to partial/, without it a region with any non-spanning contig goes to partial/");
+	bool doNotReEstimateCoverageWithAllContigs = false;
+	setUp.setOption(doNotReEstimateCoverageWithAllContigs, "--doNotReEstimateCoverageWithAllContigs", "By default, when re-estimating coverage by mapping reads back, reads are mapped to every contig of a region including ones that don't span it, and those are kept (with --ignoreFailedTrim spanning contigs go to final/ and the rest to partial/, without it a region with any non-spanning contig goes to partial/); this turns that off, so with --ignoreFailedTrim the non-spanning contigs are set aside before the final processing and written to partial/ as they are");
+	const bool reEstimateCoverageWithAllContigs = !doNotReEstimateCoverageWithAllContigs;
 
-	setUp.setOption(masterPars.pFinderPars_.trimToCircularGenome, "--trimToCircularGenome", "Trim contigs to the reference assuming ref is circular");
-	setUp.setOption(masterPars.pFinderPars_.circularTrimPars_.extend_, "--trimToCircularGenomeExtendAmount", "When trimming to circular reference, extend by this much which can help with trimming");
+	setUp.setOption(masterPars.pFinderPars_.trimToCircularGenome, "--trimToCircularGenome", "Trim contigs to the reference assuming ref is circular: a contig whose ends repeat (a closed circle) is rotated to start where the reference does, ends that don't repeat are never joined. Use with --keepCycles, a circle assembled in one piece is a cycle");
 
 	//getting base coverage
 	setUp.setOption(filterOnBaseCoverage, "--filterOnBaseCoverage", "Filter On Base Coverage");
@@ -551,12 +551,12 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
               }
             }
 
-            //with --reEstimateCoverageWithAllContigs every contig goes through the final processing (coverage
+            //when re-estimating coverage with all contigs (the default), every contig goes through the final processing (coverage
             //re-estimate included); afterwards the non-spanning ones are written to partial/, and with no spanning
             //contig, or without --ignoreFailedTrim when any contig doesn't span, all of them are
             bool routeAllToPartial = false;
             bool anySpanning = false;
-            //with --ignoreFailedTrim alone the non-spanning contigs skip the final processing and go to partial/ as they are
+            //with --ignoreFailedTrim and --doNotReEstimateCoverageWithAllContigs the non-spanning contigs skip the final processing and go to partial/ as they are
             std::vector<seqInfo> nonSpanningSeqs;
             if (reEstimateCoverageWithAllContigs && !noTrim) {
               uint32_t spanning = 0;
@@ -1052,7 +1052,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 if (replaceKmerCoverage) {
                   bool allHaveReads = true;
                   for (const auto &clus: finalSeqsOnClusters) {
-                    //with --reEstimateCoverageWithAllContigs only the spanning contigs need reads when there are any;
+                    //when re-estimating coverage with all contigs, only the spanning contigs need reads when there are any;
                     //a non-spanning contig without reads keeps its k-mer estimate
                     if (reEstimateCoverageWithAllContigs && anySpanning &&
                         !MetaDataInName(clus.seqBase_.name_).getMeta<bool>("trimStatus")) {
@@ -1174,7 +1174,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 //												<< "\n";
                 ++count;
               }
-              //with --reEstimateCoverageWithAllContigs the non-spanning contigs (or all, see routeAllToPartial) go to partial/
+              //when re-estimating coverage with all contigs, the non-spanning contigs (or all, see routeAllToPartial) go to partial/
               std::vector<cluster> partialFromFinal;
               if (reEstimateCoverageWithAllContigs && !noTrim) {
                 std::vector<cluster> spanningSeqs;
