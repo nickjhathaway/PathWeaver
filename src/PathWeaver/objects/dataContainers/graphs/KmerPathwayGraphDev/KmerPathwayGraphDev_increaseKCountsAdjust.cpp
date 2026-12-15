@@ -202,7 +202,7 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 		return threadThroughSequenceMate(pseq, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
 	}
 	uint32_t threadingSeqNameSecondMateIdx = readNames_.size();
-	std::string threadingSeqNameSecondMate = pseq.mateSeqBase_.name_  + "_mate";
+	std::string threadingSeqNameSecondMate = threadingSeqNameFirstMate + "_mate";
 	readNames_.emplace_back(threadingSeqNameSecondMate);
 	std::unordered_map<std::string, uint32_t> internalCount;
 
@@ -224,9 +224,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 							nodes_[nodePositions_.at(firstKmer)],
 							nextKmer,
 							nodes_[nodePositions_.at(nextKmer)],
-							internalCount,
-							threadingSeqNameSecondMate,
-							threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+							firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+							internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 				}
 			}
 		}
@@ -247,9 +246,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 							nodes_[nodePositions_.at(firstKmer)],
 							nextKmer,
 							nodes_[nodePositions_.at(nextKmer)],
-							internalCount,
-							threadingSeqNameSecondMate,
-							threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+							firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+							internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 				}
 			}
 		}
@@ -267,9 +265,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 								nodes_[nodePositions_.at(firstKmer)],
 								expandedKmer,
 								nodes_[nodePositions_.at(expandedKmer)],
-								internalCount,
-								threadingSeqNameSecondMate,
-								threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+								firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+								internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 					}
 				}
 				{
@@ -281,9 +278,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 								nodes_[nodePositions_.at(expandedKmer)],
 								nextKmer,
 								nodes_[nodePositions_.at(nextKmer)],
-								internalCount,
-								threadingSeqNameSecondMate,
-								threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+								firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+								internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 					}
 				}
 			}
@@ -307,9 +303,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 								nodes_[nodePositions_.at(firstKmer)],
 								nextKmer,
 								nodes_[nodePositions_.at(nextKmer)],
-								internalCount,
-								threadingSeqNameSecondMate,
-								threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+								firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+								internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 					}
 				}
 			}
@@ -327,9 +322,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(firstKmer)],
 									expandedKmer,
 									nodes_[nodePositions_.at(expandedKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 					{
@@ -341,9 +335,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(expandedKmer)],
 									nextKmer,
 									nodes_[nodePositions_.at(nextKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 				}
@@ -368,9 +361,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(firstKmer)],
 									expandedKmer,
 									nodes_[nodePositions_.at(expandedKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 					{
@@ -382,9 +374,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(expandedKmer)],
 									nextKmer,
 									nodes_[nodePositions_.at(nextKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 				}
@@ -402,9 +393,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 							nodes_[nodePositions_.at(firstKmer)],
 							nextKmer,
 							nodes_[nodePositions_.at(nextKmer)],
-							internalCount,
-							threadingSeqNameSecondMate,
-							threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+							firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+							internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 				}
 			}
 		}
@@ -432,9 +422,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(firstKmer)],
 									expandedKmer,
 									nodes_[nodePositions_.at(expandedKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 					{
@@ -446,9 +435,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 									nodes_[nodePositions_.at(expandedKmer)],
 									nextKmer,
 									nodes_[nodePositions_.at(nextKmer)],
-									internalCount,
-									threadingSeqNameSecondMate,
-									threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+									firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+									internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 						}
 					}
 				}
@@ -468,9 +456,8 @@ std::unordered_map<std::string, uint32_t> KmerPathwayGraphDev::threadThroughSequ
 								nodes_[nodePositions_.at(firstKmer)],
 								nextKmer,
 								nodes_[nodePositions_.at(nextKmer)],
-								internalCount,
-								threadingSeqNameSecondMate,
-								threadingSeqNameSecondMateIdx, firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx);
+								firstMateCounts, threadingSeqNameFirstMate, threadingSeqNameFirstMateIdx,
+								internalCount, threadingSeqNameSecondMate, threadingSeqNameSecondMateIdx);
 					}
 				}
 			}

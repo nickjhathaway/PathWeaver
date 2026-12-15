@@ -181,7 +181,9 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	setUp.setOption(dontAddSeqOfSingleHeadAndTailSeqs, "--doNotAddHeadAndTailSeqs", "Don't Add Head And Tail sequences when creating output nodes");
 	masterPars.pFinderPars_.addSeqOfSingleHeadAndTailSeqs_ = !dontAddSeqOfSingleHeadAndTailSeqs;
 
-	setUp.setOption(ignoreFailedTrim, "--ignoreFailedTrim", "Ignore failed trim status sequences");
+	setUp.setOption(ignoreFailedTrim, "--ignoreFailedTrim", "Keep going with the sequences that span the region when some don't, instead of sending the whole region to partial/; the ones that don't span are written to partial/");
+	bool reEstimateCoverageWithAllContigs = false;
+	setUp.setOption(reEstimateCoverageWithAllContigs, "--reEstimateCoverageWithAllContigs", "When re-estimating coverage by mapping reads back, map to every contig of a region including ones that don't span it, and keep those: with --ignoreFailedTrim spanning contigs go to final/ and the rest to partial/, without it a region with any non-spanning contig goes to partial/");
 
 	setUp.setOption(masterPars.pFinderPars_.trimToCircularGenome, "--trimToCircularGenome", "Trim contigs to the reference assuming ref is circular");
 	setUp.setOption(masterPars.pFinderPars_.circularTrimPars_.extend_, "--trimToCircularGenomeExtendAmount", "When trimming to circular reference, extend by this much which can help with trimming");
@@ -189,7 +191,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	//getting base coverage
 	setUp.setOption(filterOnBaseCoverage, "--filterOnBaseCoverage", "Filter On Base Coverage");
 	setUp.setOption(baseCoverageCutOff, "--baseCoverageCutOff", "Base Coverage Cut Off");
-	setUp.setOption(reDetermineReadCounts, "--reDetermineReadCounts", "Re-determine Read Counts by mapping the recruited sequences back to final sequences");
+	setUp.setOption(reDetermineReadCounts, "--reDetermineReadCounts", "Map the recruited reads back to the final sequences in every region and add each sequence's mean base coverage as meanBaseCoverage (0 if no read mapped); estimatedPerBaseCoverage keeps the k-mer estimate unless the automatic re-estimate for long repeats or sequences k-mers can't tell apart replaces it");
 	setUp.setOption(doNotAutoReDetermineReadCounts, "--doNotAutoReDetermineReadCounts", "By default regions with more than one final sequence re-estimate coverage by mapping reads back when there's a long di- or trinucleotide repeat or when k-mers can't tell the final sequences apart, this turns that off");
 	setUp.setOption(writeOutBaseCoveragePerSeq, "--writeOutBaseCoveragePerSeq", "Write Out Base Coverage Per Seq");
 	setUp.setOption(keepTemporaryFiles, "--keepTemporaryFiles", "Keep Temporary Files, by default only the final calls are kept");
@@ -354,7 +356,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
           &finalDirectory, &writeOutBaseCoveragePerSeq, &baseCoverageCutOff,
           &filterOnBaseCoverage, &reDetermineReadCounts, &doNotAutoReDetermineReadCounts,
           &setUp, &coverageField,
-          &ignoreFailedTrim, &genomeFnp2bit,
+          &ignoreFailedTrim, &reEstimateCoverageWithAllContigs, &genomeFnp2bit,
           &writeOutLogs, &expandEndRegions, &expandRegionBy,
           &regInfosByUID, &noTrim, &subNumThreads,
           &bamPool, &bamReadRetries, &bamReadRetryWait,
@@ -549,7 +551,27 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
               }
             }
 
-            if (ignoreFailedTrim) {
+            //with --reEstimateCoverageWithAllContigs every contig goes through the final processing (coverage
+            //re-estimate included); afterwards the non-spanning ones are written to partial/, and with no spanning
+            //contig, or without --ignoreFailedTrim when any contig doesn't span, all of them are
+            bool routeAllToPartial = false;
+            bool anySpanning = false;
+            //with --ignoreFailedTrim alone the non-spanning contigs skip the final processing and go to partial/ as they are
+            std::vector<seqInfo> nonSpanningSeqs;
+            if (reEstimateCoverageWithAllContigs && !noTrim) {
+              uint32_t spanning = 0;
+              for (const auto &seq: outputSeqs) {
+                if (MetaDataInName(seq->name_).getMeta<bool>("trimStatus")) {
+                  ++spanning;
+                }
+              }
+              anySpanning = spanning > 0;
+              routeAllToPartial = 0 == spanning || (spanning < outputSeqs.size() && !ignoreFailedTrim);
+              failFilters = outputSeqs.empty();
+            } else if (ignoreFailedTrim) {
+              for (const auto pos: removeSeqPositions) {
+                nonSpanningSeqs.emplace_back(*outputSeqs[pos]);
+              }
               for (const auto pos: iter::reversed(removeSeqPositions)) {
                 outputSeqs.erase(outputSeqs.begin() + pos);
               }
@@ -567,6 +589,12 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
               seqMeta.addMeta("regionUID", regionName);
               seqMeta.addMeta("regionCoords", njh::conToStr(uidCoords, ","));
               seqMeta.resetMetaInName(seq->name_);
+            }
+            for (auto &seq: nonSpanningSeqs) {
+              MetaDataInName seqMeta(seq.name_);
+              seqMeta.addMeta("regionUID", regionName);
+              seqMeta.addMeta("regionCoords", njh::conToStr(uidCoords, ","));
+              seqMeta.resetMetaInName(seq.name_);
             }
 
             if (!failFilters) {
@@ -634,16 +662,17 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 allowableErrors.lqMismatches_ = 2;
                 allowableErrors.hqMismatches_ = 1;
                 allowableErrors.distances_.query_.coverage_ = parsForRegion.bamExtractPars_.percInRegion_;
-                uint64_t minLen = 0;
+                uint64_t minLen = std::numeric_limits<uint64_t>::max();
                 readVec::getMinLength(finalSeqsOnClusters, minLen);
                 if (minLen < medianAvgRedLen) {
-                  allowableErrors.distances_.query_.coverage_ = minLen / medianAvgRedLen;
+                  allowableErrors.distances_.query_.coverage_ = parsForRegion.bamExtractPars_.percInRegion_ * minLen / medianAvgRedLen;
                 }
 
 
                 std::vector<kmerInfo> refInfos;
                 double matchingKmerCutOff = 0.50;
-                uint32_t matchingKmerLen = 5;
+                //9-mers: in AT-rich sequence a contig of a few hundred bases already holds most 5-mers, so shorter k-mers let nearly every read through
+                uint32_t matchingKmerLen = 9;
 
 
                 for (const auto &clus: finalSeqsOnClusters) {
@@ -658,9 +687,72 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 std::set<std::string> allReadInSamples;
                 std::unordered_map<std::string, std::map<uint32_t, std::unordered_map<std::string, double>>> baseCoverrage;
 
-                auto increaseMapCounts = [&unmappable, &indeterminate, &uniqueSeqs, &multiMappingSeqs, &refInfos, &finalSeqsOnClusters, &alignerObj,
+                //the stretch of a contig a read is aligned to: the diagonals (contig pos - read pos) its k-mers hit at least
+                //a fifth as often as the most hit diagonal, plus a read length either side. Returns [start, end), the whole
+                //contig when the read hits too few k-mers to place it or the stretch covers the whole contig
+                auto getAlignWindow = [&refInfos](const kmerInfo &readInfo, const uint64_t refPos, const uint32_t readLen,
+                                                  const uint32_t refLen) -> std::pair<uint32_t, uint32_t> {
+                  std::unordered_map<int64_t, uint32_t> diagonalHits;
+                  for (const auto &readKmer: readInfo.kmers_) {
+                    auto refKmer = refInfos[refPos].kmers_.find(readKmer.first);
+                    if (refKmer == refInfos[refPos].kmers_.end()) {
+                      continue;
+                    }
+                    for (const auto readKPos: readKmer.second.positions_) {
+                      for (const auto refKPos: refKmer->second.positions_) {
+                        ++diagonalHits[static_cast<int64_t>(refKPos) - static_cast<int64_t>(readKPos)];
+                      }
+                    }
+                  }
+                  uint32_t mostHits = 0;
+                  for (const auto &diag: diagonalHits) {
+                    mostHits = std::max(mostHits, diag.second);
+                  }
+                  if (mostHits < 2) {
+                    return {0, refLen};
+                  }
+                  const uint32_t minHits = std::max<uint32_t>(2, mostHits / 5);
+                  int64_t minDiag = std::numeric_limits<int64_t>::max();
+                  int64_t maxDiag = std::numeric_limits<int64_t>::min();
+                  for (const auto &diag: diagonalHits) {
+                    if (diag.second >= minHits) {
+                      minDiag = std::min(minDiag, diag.first);
+                      maxDiag = std::max(maxDiag, diag.first);
+                    }
+                  }
+                  const int64_t start = std::max<int64_t>(0, minDiag - readLen);
+                  const int64_t end = std::min<int64_t>(refLen, maxDiag + 2 * static_cast<int64_t>(readLen));
+                  if (start >= end || (0 == start && refLen == end)) {
+                    return {0, refLen};
+                  }
+                  return {static_cast<uint32_t>(start), static_cast<uint32_t>(end)};
+                };
+                //aligns a read to the stretch of a contig given by getAlignWindow (profiling the alignment if asked);
+                //returns where that stretch starts in the contig, to add to the contig positions of the alignment
+                auto alignReadToContig = [&getAlignWindow, &finalSeqsOnClusters, &alignerObj](const uint64_t refPos, const seqInfo &read,
+                                                                                               const kmerInfo &readInfo, const bool profile) -> uint32_t {
+                  const auto &ref = finalSeqsOnClusters[refPos].seqBase_;
+                  const auto window = getAlignWindow(readInfo, refPos, len(read), len(ref));
+                  if (0 == window.first && len(ref) == window.second) {
+                    alignerObj.alignCacheGlobal(ref, read);
+                    if (profile) {
+                      alignerObj.profilePrimerAlignment(ref, read);
+                    }
+                  } else {
+                    const auto refWindow = ref.getSubRead(window.first, window.second - window.first);
+                    alignerObj.alignCacheGlobal(refWindow, read);
+                    if (profile) {
+                      alignerObj.profilePrimerAlignment(refWindow, read);
+                    }
+                  }
+                  return window.first;
+                };
+
+                //a read has to align over percInRegion of the shorter of itself and the contig it maps to
+                const double requiredQueryCovFrac = parsForRegion.bamExtractPars_.percInRegion_;
+                auto increaseMapCounts = [&requiredQueryCovFrac, &unmappable, &indeterminate, &uniqueSeqs, &multiMappingSeqs, &refInfos, &finalSeqsOnClusters, &alignerObj,
                         &allowableErrors, &refVariationInfo, &matchingKmerLen, &allReadInSamples, &multiMapping,
-                        &baseCoverrage](const seqInfo &reMapSeq, const double matchingKmerCutOff) {
+                        &baseCoverrage, &alignReadToContig](const seqInfo &reMapSeq, const double matchingKmerCutOff) {
                   allReadInSamples.emplace(reMapSeq.name_);
                   //best score to be used to get all the references that map within a certain distance to this latter
                   double bestScore = 0;
@@ -687,9 +779,9 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     }
                     //std::cout << __PRETTY_FUNCTION__ << " " << __LINE__ << std::endl;
                     const auto &ref = finalSeqsOnClusters[refPos];
-                    alignerObj.alignCacheGlobal(ref.seqBase_, reMapSeq);
-                    alignerObj.profilePrimerAlignment(ref.seqBase_, reMapSeq);
-                    if (alignerObj.comp_.distances_.query_.coverage_ >= allowableErrors.distances_.query_.coverage_ &&
+                    alignReadToContig(refPos, reMapSeq, reMappingSeqInfo, true);
+                    const double requiredQueryCoverage = requiredQueryCovFrac * std::min<double>(len(reMapSeq), len(ref.seqBase_)) / len(reMapSeq);
+                    if (alignerObj.comp_.distances_.query_.coverage_ >= requiredQueryCoverage &&
                         allowableErrors.passErrorProfile(alignerObj.comp_)) {
                       //if the current score is a certain amount within the best score and doesn't have large gaps then put it
                       //into the vector for possible match
@@ -706,11 +798,11 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                   if (bestRefs.size() == 1) {
                     //if only matching one, then place with that one
                     uniqueSeqs[finalSeqsOnClusters[bestRefs.front()].seqBase_.name_].emplace(reMapSeq.name_);
-                    alignerObj.alignCacheGlobal(finalSeqsOnClusters[bestRefs.front()].seqBase_, reMapSeq);
+                    const uint32_t refOffset = alignReadToContig(bestRefs.front(), reMapSeq, reMappingSeqInfo, false);
                     for (const auto seqAlignPos: iter::range(alignerObj.alignObjectA_.seqBase_.seq_.size())) {
                       if (alignerObj.alignObjectA_.seqBase_.seq_[seqAlignPos] != '-' &&
                           alignerObj.alignObjectB_.seqBase_.seq_[seqAlignPos] != '-') {
-                        baseCoverrage[finalSeqsOnClusters[bestRefs.front()].seqBase_.name_][alignerObj.getSeqPosForAlnAPos(
+                        baseCoverrage[finalSeqsOnClusters[bestRefs.front()].seqBase_.name_][refOffset + alignerObj.getSeqPosForAlnAPos(
                                 seqAlignPos)][reMapSeq.name_] = 1;
                       }
                     }
@@ -724,15 +816,13 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     }
                     std::vector<uint64_t> matchingRefs;
                     for (const auto &refPos: bestRefs) {
-                      const auto &ref = finalSeqsOnClusters[refPos];
                       //get the current snp info for the current ref to the other matching refs
                       auto seqSnpPosBases = refVariationInfo[refPos].getVariantSnpLociMap(matchingRefNames, 0);
-                      alignerObj.alignCacheGlobal(ref.seqBase_, reMapSeq);
-                      alignerObj.profilePrimerAlignment(ref.seqBase_, reMapSeq);
+                      const uint32_t refOffset = alignReadToContig(refPos, reMapSeq, reMappingSeqInfo, true);
                       //determine the snps for this current read to this ref
                       std::unordered_map<uint32_t, char> currentSnps;
                       for (const auto &m: alignerObj.comp_.distances_.mismatches_) {
-                        currentSnps[m.second.refBasePos] = m.second.seqBase;
+                        currentSnps[refOffset + m.second.refBasePos] = m.second.seqBase;
                       }
                       //												printOutMapContents(currentSnps, "\t", std::cout);
                       //												std::cout << std::endl;
@@ -741,9 +831,9 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                       //													std::cout << "\t" << njh::conToStr(seqSnps.second) << std::endl;
                       //												}
                       bool pass = true;
-                      uint32_t queryStart = alignerObj.getSeqPosForAlnAPos(
+                      uint32_t queryStart = refOffset + alignerObj.getSeqPosForAlnAPos(
                               alignerObj.alignObjectB_.seqBase_.seq_.find_first_not_of("-"));
-                      uint32_t queryStop = alignerObj.getSeqPosForAlnAPos(
+                      uint32_t queryStop = refOffset + alignerObj.getSeqPosForAlnAPos(
                               alignerObj.alignObjectB_.seqBase_.seq_.find_last_not_of("-"));
                       //												std::cout << "queryStart: " << queryStart << std::endl;
                       //												std::cout << "queryStop:  "  << queryStop << std::endl;
@@ -774,7 +864,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                           //determine if current read has a snp at location
                           if (currentSnps.find(loc) == currentSnps.end()) {
                             //if there is a gap here, don't believe it either
-                            if (alignerObj.alignObjectB_.seqBase_.seq_[alignerObj.getAlignPosForSeqAPos(loc)] == '-') {
+                            if (alignerObj.alignObjectB_.seqBase_.seq_[alignerObj.getAlignPosForSeqAPos(loc - refOffset)] == '-') {
                               pass = false;
                               break;
                             }
@@ -796,11 +886,11 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     if (matchingRefs.size() == 1) {
                       //if only one matching ref, add to it
                       uniqueSeqs[finalSeqsOnClusters[matchingRefs.front()].seqBase_.name_].emplace(reMapSeq.name_);
-                      alignerObj.alignCacheGlobal(finalSeqsOnClusters[matchingRefs.front()].seqBase_, reMapSeq);
+                      const uint32_t refOffset = alignReadToContig(matchingRefs.front(), reMapSeq, reMappingSeqInfo, false);
                       for (const auto seqAlignPos: iter::range(alignerObj.alignObjectA_.seqBase_.seq_.size())) {
                         if (alignerObj.alignObjectA_.seqBase_.seq_[seqAlignPos] != '-' &&
                             alignerObj.alignObjectB_.seqBase_.seq_[seqAlignPos] != '-') {
-                          baseCoverrage[finalSeqsOnClusters[matchingRefs.front()].seqBase_.name_][alignerObj.getSeqPosForAlnAPos(
+                          baseCoverrage[finalSeqsOnClusters[matchingRefs.front()].seqBase_.name_][refOffset + alignerObj.getSeqPosForAlnAPos(
                                   seqAlignPos)][reMapSeq.name_] = 1;
                         }
                       }
@@ -880,11 +970,12 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     finalTotals[finalSeqsOnClusters[pos].seqBase_.name_] +=
                             namesSet.size() * (uniqueMapFrac[finalSeqsOnClusters[pos].seqBase_.name_] / totalFrac);
                     for (const auto &reMapSeq: multi.second) {
-                      alignerObj.alignCacheGlobal(finalSeqsOnClusters[pos].seqBase_, reMapSeq);
+                      const kmerInfo reMappingSeqInfo(reMapSeq.seq_, matchingKmerLen, false);
+                      const uint32_t refOffset = alignReadToContig(pos, reMapSeq, reMappingSeqInfo, false);
                       for (const auto seqAlignPos: iter::range(alignerObj.alignObjectA_.seqBase_.seq_.size())) {
                         if (alignerObj.alignObjectA_.seqBase_.seq_[seqAlignPos] != '-' &&
                             alignerObj.alignObjectB_.seqBase_.seq_[seqAlignPos] != '-') {
-                          baseCoverrage[finalSeqsOnClusters[pos].seqBase_.name_][alignerObj.getSeqPosForAlnAPos(
+                          baseCoverrage[finalSeqsOnClusters[pos].seqBase_.name_][refOffset + alignerObj.getSeqPosForAlnAPos(
                                   seqAlignPos)].emplace(reMapSeq.name_,
                                                         uniqueMapFrac[finalSeqsOnClusters[pos].seqBase_.name_] /
                                                         totalFrac);
@@ -911,24 +1002,28 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                   nameKey[clus.seqBase_.name_] = namePos;
                   ++namePos;
                 }
+                //for each contig with any mapped read, the coverage at every position of the contig, 0 where no read aligned
                 std::unordered_map<uint32_t, std::vector<double>> baseCoveragesFinal;
                 for (const auto &b: baseCoverrage) {
+                  auto &perPos = baseCoveragesFinal[nameKey[b.first]];
+                  perPos.assign(len(finalSeqsOnClusters[nameKey[b.first]].seqBase_), 0);
                   for (const auto &pos: b.second) {
                     double baseTotal = 0;
                     for (const auto &readWeight: pos.second) {
                       baseTotal += readWeight.second;
                     }
-                    baseCoveragesFinal[nameKey[b.first]].emplace_back(baseTotal);
+                    if (pos.first < perPos.size()) {
+                      perPos[pos.first] = baseTotal;
+                    }
                   }
                 }
 
 
                 for (const auto &bCov: baseCoveragesFinal) {
                   double meanCoverage = 0;
+                  //mean over the contig without its first and last 25 bases when it is longer than 60 bases
                   if (bCov.second.size() > 60) {
-                    //if(finalSeqsOnClusters[bCov.first].seqBase_.seq_.size() > 60){
-                    meanCoverage = vectorMean(
-                            getSubVector(bCov.second, 25, finalSeqsOnClusters[bCov.first].seqBase_.seq_.size() - 50));
+                    meanCoverage = vectorMean(getSubVector(bCov.second, 25, bCov.second.size() - 50));
                   } else {
                     meanCoverage = vectorMean(bCov.second);
                   }
@@ -957,6 +1052,12 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                 if (replaceKmerCoverage) {
                   bool allHaveReads = true;
                   for (const auto &clus: finalSeqsOnClusters) {
+                    //with --reEstimateCoverageWithAllContigs only the spanning contigs need reads when there are any;
+                    //a non-spanning contig without reads keeps its k-mer estimate
+                    if (reEstimateCoverageWithAllContigs && anySpanning &&
+                        !MetaDataInName(clus.seqBase_.name_).getMeta<bool>("trimStatus")) {
+                      continue;
+                    }
                     if (!MetaDataInName(clus.seqBase_.name_).containsMeta("meanBaseCoverage")) {
                       allHaveReads = false;
                     }
@@ -964,6 +1065,9 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                   if (allHaveReads) {
                     for (auto &clus: finalSeqsOnClusters) {
                       MetaDataInName nameMeta(clus.seqBase_.name_);
+                      if (!nameMeta.containsMeta("meanBaseCoverage")) {
+                        continue;
+                      }
                       nameMeta.addMeta("kmerEstimatedPerBaseCoverage", nameMeta.getMeta("estimatedPerBaseCoverage"), true);
                       nameMeta.addMeta("estimatedPerBaseCoverage", nameMeta.getMeta("meanBaseCoverage"), true);
                       nameMeta.resetMetaInName(clus.seqBase_.name_);
@@ -972,6 +1076,16 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
                     finalSeqsOnClusters = finalSeqsBeforeReMapping;
                   }
                   logValue["coverageReEstimatedByMapping"] = allHaveReads;
+                }
+                //with --reDetermineReadCounts every contig gets meanBaseCoverage, 0 for a contig no read mapped to
+                if (reDetermineReadCounts) {
+                  for (auto &clus: finalSeqsOnClusters) {
+                    MetaDataInName nameMeta(clus.seqBase_.name_);
+                    if (!nameMeta.containsMeta("meanBaseCoverage")) {
+                      nameMeta.addMeta("meanBaseCoverage", 0, true);
+                      nameMeta.resetMetaInName(clus.seqBase_.name_);
+                    }
+                  }
                 }
                 Json::Value mapCounts;
                 mapCounts["unmappable"] = njh::json::toJson(unmappable);
@@ -1060,11 +1174,32 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 //												<< "\n";
                 ++count;
               }
+              //with --reEstimateCoverageWithAllContigs the non-spanning contigs (or all, see routeAllToPartial) go to partial/
+              std::vector<cluster> partialFromFinal;
+              if (reEstimateCoverageWithAllContigs && !noTrim) {
+                std::vector<cluster> spanningSeqs;
+                for (const auto &clus: finalSeqsOnClusters) {
+                  if (!routeAllToPartial && MetaDataInName(clus.seqBase_.name_).getMeta<bool>("trimStatus")) {
+                    spanningSeqs.emplace_back(clus);
+                  } else {
+                    partialFromFinal.emplace_back(clus);
+                  }
+                }
+                finalSeqsOnClusters = spanningSeqs;
+              }
+              if (!partialFromFinal.empty()) {
+                std::lock_guard<std::mutex> lock(allPartialWriterMut);
+                allPartialWriter.write(partialFromFinal);
+              }
+              if (!nonSpanningSeqs.empty()) {
+                std::lock_guard<std::mutex> lock(allPartialWriterMut);
+                allPartialWriter.write(nonSpanningSeqs);
+              }
               for (auto &reg: regInfo) {
                 reg->uniqHaps_ = finalSeqsOnClusters.size();
-                reg->infoCalled_ = true;
+                reg->infoCalled_ = !finalSeqsOnClusters.empty();
               }
-              {
+              if (!finalSeqsOnClusters.empty()) {
                 std::lock_guard<std::mutex> lock(allFinalWriterMut);
                 allFinalWriter.write(finalSeqsOnClusters);
               }
