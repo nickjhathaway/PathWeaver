@@ -25,6 +25,7 @@
  //
 
 #include "HaploPathFinder.hpp"
+#include "PathWeaver/PathFinding/FragmentSizeEstimator.hpp"
 #include "PathWeaver/PathFinding/WayFindingUtils/TandemRepeatUtils.hpp"
 
 namespace njhseq {
@@ -463,6 +464,15 @@ void HaploPathFinder::PathFinderCorePars::setNodeProcessingOpts(seqSetUp & setUp
 	collapseOneBaseIndelsNodes_ = ! noCollapseOneBaseIndelsNodes;
 	setUp.setOption(collapseOneBaseIndelsBeforeDisentanglement_, "--collapseOneBaseIndelsBeforeDisentanglement", "Collapse One Base Indels Before Disentanglement");
 	setUp.setOption(collapsePossibleSimpleLoops_, "--collapsePossibleSimpleLoops", "Collapse Possible Simple Loops");
+	bool noResolveTandemLoops = false;
+	setUp.setOption(noResolveTandemLoops, "--noResolveTandemLoops", "Don't count the copies of tandem repeats longer than the kmer length from the reads, by default they are counted and the contig is broken where the number of copies can't be settled");
+	resolveTandemLoops_ = !noResolveTandemLoops;
+	setUp.setOption(fragmentSizeMean_, "--fragmentSizeMean", "Mean fragment size of the library, with --fragmentSizeSd used to count the copies of tandem repeats longer than the reads");
+	setUp.setOption(fragmentSizeSd_, "--fragmentSizeSd", "Standard deviation of the fragment size of the library, see --fragmentSizeMean");
+	if((fragmentSizeMean_ > 0) != (fragmentSizeSd_ > 0)){
+		setUp.failed_ = true;
+		setUp.addWarning("Error, --fragmentSizeMean and --fragmentSizeSd have to be given together and be above 0");
+	}
 
 
 	setUp.setOption(oneBaseIndelError_, "--oneBaseIndelError", "The amount of one base indel error to allow when collapsing nodes");
@@ -601,7 +611,28 @@ void HaploPathFinder::PathFinderCorePars::setDuplicatedSeqHandlingOpts(seqSetUp 
 
 
 
+void HaploPathFinder::ExtractParams::setFragmentSize(const bfs::path & bamFnp, const std::string & sampName, const OutOptions & outOpts){
+	if(!pFinderPars_.resolveTandemLoops_){
+		return;
+	}
+	FragmentSizeEstimator::Result res;
+	std::string source = "given";
+	if(pFinderPars_.fragmentSizeMean_ <= 0){
+		source = "notMeasured";
+		if(measureFragmentSize_){
+			res = FragmentSizeEstimator::estimate(bamFnp, FragmentSizeEstimator::Pars{});
+			source = res.estimated() ? "bam" : "notEnoughPairs";
+			pFinderPars_.fragmentSizeMean_ = res.mean_;
+			pFinderPars_.fragmentSizeSd_ = res.sd_;
+		}
+	}
+	FragmentSizeEstimator::write(outOpts, sampName, source, pFinderPars_.fragmentSizeMean_, pFinderPars_.fragmentSizeSd_, res);
+}
+
 void HaploPathFinder::ExtractParams::setBamExtractOpts(seqSetUp & setUp){
+	bool noMeasureFragmentSize = false;
+	setUp.setOption(noMeasureFragmentSize, "--noMeasureFragmentSize", "Don't measure the library's fragment size from uniquely mapped pairs across the bam, by default it's measured when --fragmentSizeMean isn't given and used to count the copies of tandem repeats longer than the reads", false, "BamExtracting");
+	measureFragmentSize_ = !noMeasureFragmentSize;
 
 	setUp.setOption(maxPerBaseCoverage, "--maxPerBaseCoverage", "Sub sample reads to this read depth, helps to cut down on memory usage and compute time", false, "BamExtracting");
 
@@ -784,6 +815,9 @@ Json::Value HaploPathFinder::PathFinderCorePars::toJson() const{
 	ret["splitEnds_"] = njh::json::toJson(splitEnds_);
 	ret["splitEndsOnce_"] = njh::json::toJson(splitEndsOnce_);
 	ret["keepCycles_"] = njh::json::toJson(keepCycles_);
+	ret["resolveTandemLoops_"] = njh::json::toJson(resolveTandemLoops_);
+	ret["fragmentSizeMean_"] = njh::json::toJson(fragmentSizeMean_);
+	ret["fragmentSizeSd_"] = njh::json::toJson(fragmentSizeSd_);
 	ret["addSeqOfSingleHeadAndTailSeqs_"] = njh::json::toJson(addSeqOfSingleHeadAndTailSeqs_);
 
 	ret["collapseFinalDeterminedTandems_"] = njh::json::toJson(collapseFinalDeterminedTandems_);

@@ -153,6 +153,44 @@ public:
 	 */
 	RelativePruneResult turnOffLowRelativeBranches(double ratio, uint32_t maxBranchLen, uint32_t minLinkedPairs = 2, double minLinkedFrac = 0.3);
 
+	struct TandemLoopsPars {
+		uint32_t minReads_ = 2; //!< reads needed for a copy number
+		double minFrac_ = 0.1; //!< and the fraction of the reads that span the repeat
+		double minLogDiff_ = 3; //!< how much better than the next copy number an estimate has to be, in log likelihood
+		double errorBranchFrac_ = 0.05; //!< edges in a cycle with fewer reads than this fraction of the most next to them are taken as errors
+		double depthCv_ = 0.2; //!< how much depth varies along the genome, besides by chance
+		double fragmentSizeMean_ = 0; //!< of the library, 0 is unknown; the input of a short region misses the long fragments, so it isn't worked out here
+		double fragmentSizeSd_ = 0;
+		int64_t maxUnitLen_ = std::numeric_limits<int64_t>::max(); //!< loops with a longer unit are left as they are, for circular genomes where a loop can be the whole genome
+	};
+	struct TandemLoopInfo {
+		int64_t unitLen_ = 0;
+		uint32_t sharedLen_ = 0;
+		std::map<int64_t, uint32_t> spanning_; //!< passes through the loop by reads that span the repeat
+		std::map<int64_t, uint32_t> least_; //!< passes the other reads show
+		int64_t leastPasses_ = 0;
+		std::vector<int64_t> passes_; //!< used, the number of copies is one more
+		double depth_ = 0;
+		double depthPasses_ = 0;
+		uint32_t acrossPairs_ = 0; //!< pairs with a mate on each side of the repeat
+		int64_t estimatedPasses_ = 0;
+		double estimateLogDiff_ = 0;
+		bool byEstimate_ = false;
+		bool unresolved_ = false; //!< the repeat was broken up because its copy number isn't known
+		Json::Value toJson() const;
+	};
+	struct TandemLoopsResult {
+		std::vector<TandemLoopInfo> loops_;
+		bool moreToDo_ = false;
+	};
+	//! turn off the edges in cycles with less than frac of the reads of the largest edge next to them, returns whether there were any
+	bool turnOffErrorBranchesInCycles(double frac);
+	/**@brief replace the loop of a tandem repeat by its copies, with the number of copies from the reads that span the repeat, or if there are none
+	 * from depth and the distance between mates when those are clear, and break the repeat up otherwise;
+	 * one loop per call, for a collapsed graph before nodes are split (disentangleInternalNodes()), while a kmer is in one node only
+	 */
+	TandemLoopsResult resolveTandemLoops(const std::vector<PairedRead> & pairs, const std::vector<seqInfo> & singles, const TandemLoopsPars & pars);
+
 	void turnOffNodesBelowCutOff(uint32_t countCutOff);
 	void turnOffNodesBelowCutOff();
 

@@ -107,6 +107,9 @@ public:
 		bool collapseOneBaseIndelsBeforeDisentanglement_ = false;
 
 		bool collapsePossibleSimpleLoops_ = false;
+		bool resolveTandemLoops_ = true; //!< count the copies of tandem repeats longer than the kmer length from the reads
+		double fragmentSizeMean_ = 0; //!< of the library, 0 is unknown, helps with repeats longer than the reads
+		double fragmentSizeSd_ = 0;
 
 		bool trimTipsOfLowEntropyNodes_{false};
 		double trimTipsOfLowEntropyNodesCutOff_{1.5};
@@ -330,6 +333,8 @@ public:
 
 		double maxPerBaseCoverage = 2000;
 
+		bool measureFragmentSize_ = true; //!< from the bam, when the sizes aren't given and are going to be used
+
 		void setGenomeFnp();
 
 		BamExtractor::extractReadsWtihCrossRegionMappingPars bamExtractPars_;
@@ -345,6 +350,12 @@ public:
 
 
 		void setBamExtractOpts(seqSetUp & setUp);
+
+		/**@brief Set pFinderPars_.fragmentSizeMean_ and fragmentSizeSd_ from the bam unless they were given, and write what is used
+		 *
+		 * They stay 0 (unknown) when the bam doesn't have enough pairs spread over the genome
+		 */
+		void setFragmentSize(const bfs::path & bamFnp, const std::string & sampName, const OutOptions & outOpts);
 
 
 

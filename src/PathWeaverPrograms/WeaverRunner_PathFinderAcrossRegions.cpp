@@ -123,6 +123,17 @@ int WeaverRunner::SeqsExtractPathways(const njh::progutils::CmdArgs & inputComma
 	bool revCompMate = false;
 	setUp.setOption(revCompMate, "--revCompMate", "Reverse Complement Sequences in mate file");
 	setUp.setOption(fastqFnp, "--fastq", "Fastq File", !setFastq1);
+	bfs::path fragmentSizeBam = "";
+	if(setUp.setOption(fragmentSizeBam, "--fragmentSizeBam", "Indexed bam of the sample's reads mapped to a whole genome, to measure the library's fragment size from; used to count the copies of tandem repeats longer than the reads, the input reads alone miss the long fragments")){
+		if(!bfs::exists(fragmentSizeBam)){
+			setUp.failed_ = true;
+			setUp.addWarning(njh::pasteAsStr(fragmentSizeBam, " doesn't exist"));
+		}
+		if(pars.pFinderPars_.fragmentSizeMean_ > 0){
+			setUp.failed_ = true;
+			setUp.addWarning("Error, give either --fragmentSizeBam or --fragmentSizeMean and --fragmentSizeSd");
+		}
+	}
 
 	if (setFastq1) {
 		setUp.pars_.ioOptions_.firstName_ = fastq1Fnp;
@@ -158,6 +169,9 @@ int WeaverRunner::SeqsExtractPathways(const njh::progutils::CmdArgs & inputComma
 	inputOpts.inUnpaired_ = singleIn;
 	if(!setUp.pars_.refIoOptions_.firstName_.string().empty()){
 		pars.pFinderPars_.inputSeqs = SeqInput::getSeqVec<seqInfo>(setUp.pars_.refIoOptions_);
+	}
+	if(!fragmentSizeBam.empty()){
+		pars.setFragmentSize(fragmentSizeBam, sampName, OutOptions(njh::files::make_path(setUp.pars_.directoryName_, "fragmentSize.tab.txt")));
 	}
 	Json::Value currentLog;
 	auto PWRes = PathFinderFromSeqsDev(inputOpts, setUp.pars_.directoryName_, sampName, pars.pFinderPars_, meta);
@@ -690,6 +704,7 @@ int WeaverRunner::ExtractPathwaysReadsFallingInMultipleRegions(const njh::progut
 		pars.bamExtractPars_.circularOrigin_.genome2bit_ = genomeFnp2bit;
 		pars.bamExtractPars_.circularOrigin_.on_ = pars.pFinderPars_.trimToCircularGenome;
 	}
+	pars.setFragmentSize(setUp.pars_.ioOptions_.firstName_, sampName, OutOptions(njh::files::make_path(extractionStatsDir, "fragmentSize.tab.txt")));
 	auto regionExtracted = bExtractor.extractReadsWtihCrossRegionMapping(extractedOpts, regions, pars.bamExtractPars_);
 	{
 		OutOptions extractedReadsStatsFileOpts(njh::files::make_path(extractionStatsDir, "extractedReadsStats.tab.txt"));

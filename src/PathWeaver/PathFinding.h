@@ -32,3 +32,4 @@
 #include "PathWeaver/PathFinding/PathFinders.hpp"
 #include "PathWeaver/PathFinding/CoverageEstimator.hpp"
 #include "PathWeaver/PathFinding/CircularContigTrimmer.hpp"
+#include "PathWeaver/PathFinding/FragmentSizeEstimator.hpp"

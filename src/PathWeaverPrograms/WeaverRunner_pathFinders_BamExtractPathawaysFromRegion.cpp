@@ -298,6 +298,7 @@ int WeaverRunner::BamExtractPathwaysFromRegion(
 	//
 	bfs::path finalDirectory = njh::files::makeDir(masterPars.outputDir, njh::files::MkdirPar("final"));
 	bfs::path partialDirectory = njh::files::makeDir(masterPars.outputDir, njh::files::MkdirPar("partial"));
+	masterPars.setFragmentSize(setUp.pars_.ioOptions_.firstName_, sampName, OutOptions(njh::files::make_path(finalDirectory, "fragmentSize.tab.txt")));
 	auto allFinalSeqOpts = SeqIOOptions::genFastaOut(njh::files::make_path(finalDirectory, "allFinal.fasta"));
 	auto allPartialSeqOpts = SeqIOOptions::genFastaOut(njh::files::make_path(partialDirectory, "allPartial.fasta"));
 	SeqOutput allFinalWriter(allFinalSeqOpts);

@@ -264,6 +264,17 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 		//uint32_t klength = currentKLen;
 		std::vector<TandemRepeatPlusAdjustedSize> allTandems = readInTandemsWithPartInfo(tandemInfoFnp);
 		auto processedTandems = processGlobalTandems(allTandems, currentKLen, extractionPars);
+		if(extractionPars.resolveTandemLoops_){
+			//units of at least a kmer make a loop in the graph, which resolveTandemLoops() replaces
+			for(auto it = processedTandems.tandemMots.begin(); it != processedTandems.tandemMots.end();){
+				if(it->first.size() >= currentKLen){
+					processedTandems.tandemsAltMots.erase(it->first);
+					it = processedTandems.tandemMots.erase(it);
+				} else {
+					++it;
+				}
+			}
+		}
 
 		if(extractionPars.writeOutAll_){
 			processedTandems.writeOutInfos(currentKmerDirectory, false);
@@ -818,6 +829,38 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 						graphWriter.writeOutDotsAndSeqs("collapsedInitialGraph-rmHeadTailLess");
 					}
 #endif
+					auto resolveTandemLoops = [&](){
+						if(!extractionPars.resolveTandemLoops_){
+							return;
+						}
+						watch.startNewLap(njh::pasteAsStr(genPrefixForWatchLapName(), "- Resolve Tandem Loops"));
+						int64_t longestRead = 0;
+						for(const auto & p : usedPairs){
+							longestRead = std::max<int64_t>({longestRead, static_cast<int64_t>(p.seqBase_.seq_.size()), static_cast<int64_t>(p.mateSeqBase_.seq_.size())});
+						}
+						for(const auto & s : usedSingles){
+							longestRead = std::max<int64_t>(longestRead, s.seq_.size());
+						}
+						bool moreToDo = true;
+						while(moreToDo){
+							KmerPathwayGraphDev::TandemLoopsPars loopPars;
+							loopPars.fragmentSizeMean_ = extractionPars.fragmentSizeMean_;
+							loopPars.fragmentSizeSd_ = extractionPars.fragmentSizeSd_;
+							if(extractionPars.keepCycles_){
+								//a loop no read can cross could be the whole circular genome
+								loopPars.maxUnitLen_ = longestRead;
+							}
+							auto loopRes = currentGraph->resolveTandemLoops(usedPairs, usedSingles, loopPars);
+							for(const auto & loop : loopRes.loops_){
+								shortTipLog["tandemLoops"].append(loop.toJson());
+							}
+							if(!loopRes.loops_.empty()){
+								currentGraph->collapseSingleLinkedPaths();
+							}
+							moreToDo = loopRes.moreToDo_;
+						}
+					};
+					resolveTandemLoops();
 					watch.startNewLap(njh::pasteAsStr(genPrefixForWatchLapName(), "- Break Self Pointing Paths After Initial Collapse"));
 					if(currentGraph->hasSelfPointingPaths()){
 						//first remove short tips so they don't get incorporated into the contig when doing circular genomes
@@ -953,6 +996,8 @@ PathFinderFromSeqsRes PathFinderFromSeqsDev(
 //							++collapseNodesWithErrorsCount;
 //						}
 //					}
+					//short tips on a repeat are gone now
+					resolveTandemLoops();
 					uint32_t headlessTaillessBeforeDisentaglement = 0;
 					uint32_t headlessTaillessBeforeDisentaglementBelowLen = 0;
 
