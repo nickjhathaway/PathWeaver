@@ -880,7 +880,9 @@ int WeaverRunner::runProcessClustersOnRecon(const njh::progutils::CmdArgs & inpu
 			pmoFakePrimerTargets.emplace(tar);
 			auto regionName = njh::in(tar, rawGatherRes.targetKeyNewToOld) ? rawGatherRes.targetKeyNewToOld.at(tar) : tar;
 			if(nullptr != pmoPrimers && pmoPrimers->hasTarget(tar)){
-				primers = std::make_pair(pmoPrimers->targets_.at(tar).info_.forwardPrimerRaw_, pmoPrimers->targets_.at(tar).info_.reversePrimerRaw_);
+				//the PMO takes one sequence per primer, so comma separated alternatives are combined into a degenerate sequence
+				const auto & primerInfo = pmoPrimers->targets_.at(tar).info_;
+				primers = std::make_pair(PrimersAndMids::combinePrimerAlternatives(primerInfo.forwardPrimerRaw_), PrimersAndMids::combinePrimerAlternatives(primerInfo.reversePrimerRaw_));
 				pmoFakePrimerTargets.erase(tar);
 			} else if(nullptr != genomeReader && njh::in(regionName, regionByTarget)){
 				auto region = regionByTarget.at(regionName);
