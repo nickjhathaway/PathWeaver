@@ -155,7 +155,7 @@ public:
 
 	struct TandemLoopsPars {
 		uint32_t minReads_ = 2; //!< reads needed for a copy number
-		double minFrac_ = 0.1; //!< and the fraction of the reads that span the repeat
+		double minFrac_ = 0.1; //!< and the fraction of the reads that span the repeat, or that would show that many copies
 		double minLogDiff_ = 3; //!< how much better than the next copy number an estimate has to be, in log likelihood
 		double errorBranchFrac_ = 0.05; //!< edges in a cycle with fewer reads than this fraction of the most next to them are taken as errors
 		double depthCv_ = 0.2; //!< how much depth varies along the genome, besides by chance
@@ -168,6 +168,7 @@ public:
 		uint32_t sharedLen_ = 0;
 		std::map<int64_t, uint32_t> spanning_; //!< passes through the loop by reads that span the repeat
 		std::map<int64_t, uint32_t> least_; //!< passes the other reads show
+		std::map<int64_t, double> leastExpected_; //!< reads that would show a number of passes if the strains had that many
 		int64_t leastPasses_ = 0;
 		std::vector<int64_t> passes_; //!< used, the number of copies is one more
 		double depth_ = 0;

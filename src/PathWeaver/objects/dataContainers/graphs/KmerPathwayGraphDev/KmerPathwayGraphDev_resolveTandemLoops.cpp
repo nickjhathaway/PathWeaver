@@ -184,6 +184,24 @@ bool hasFlank(const std::string & read, int64_t pos, int64_t step, const std::st
 	return asFlank >= std::min<uint32_t>(2, differ) && asFlank >= asUnit;
 }
 
+/**@brief the fraction of the reads on a loop that show at least a number of passes when that is the number of passes the strain has
+ *
+ * A read without the left end is placed from the first copy of shared it is in, so it shows fewer passes than it goes through.
+ *
+ * @param kmers number of kmers in the read
+ * @param passes the number of passes
+ */
+double fractionShowingPasses(int64_t kmers, int64_t passes, int64_t sharedLen, int64_t unitLen){
+	const int64_t repeatLen = sharedLen + passes * unitLen;
+	const int64_t needed = (passes - 1) * unitLen + sharedLen; //position of the first kmer that shows this many passes
+	uint32_t showing = 0;
+	for(int64_t start = 1 - kmers; start < repeatLen; ++start){
+		const int64_t last = std::min(start + kmers, repeatLen) - 1;
+		showing += (start < 0 ? last : last - start + start % unitLen) >= needed ? 1 : 0;
+	}
+	return showing / static_cast<double>(repeatLen + kmers - 1);
+}
+
 double logNormalDensity(double x, double mean, double var){
 	return -0.5 * std::log(var) - (x - mean) * (x - mean) / (2 * var);
 }
@@ -448,13 +466,28 @@ KmerPathwayGraphDev::TandemLoopsResult KmerPathwayGraphDev::resolveTandemLoops(c
 				}
 			}
 		}
-		//the most passes at least minReads_ reads show
+		//the most passes enough reads show, chimeric reads and reads with errors can show more than there are, so besides minReads_ it takes
+		//minFrac_ of the reads that would show it if all the strains had that many
 		int64_t least = 0;
 		{
+			std::map<int64_t, uint32_t> loopReadKmers; //number of kmers in the reads on the loop
+			for(const auto readPos : iter::range(walks.size())){
+				if(walks[readPos].onLoop_){
+					++loopReadKmers[readLens[readPos] - klen_ + 1];
+				}
+			}
 			uint32_t reads = 0;
 			for(const auto & passes : iter::reversed(leastPasses)){
 				reads += passes.second;
-				if(reads >= pars.minReads_){
+				if(0 == passes.first || reads < pars.minReads_){
+					continue;
+				}
+				double expected = 0;
+				for(const auto & kmers : loopReadKmers){
+					expected += kmers.second * fractionShowingPasses(kmers.first, passes.first, loop.sharedLen_, loop.unitLen_);
+				}
+				info.leastExpected_[passes.first] = expected;
+				if(reads >= pars.minFrac_ * expected){
 					least = passes.first;
 					break;
 				}
@@ -600,13 +633,14 @@ KmerPathwayGraphDev::TandemLoopsResult KmerPathwayGraphDev::resolveTandemLoops(c
 			}
 			info.passes_.emplace_back(allele.passes_);
 		}
-		auto reach = [&pars](std::vector<int64_t> passes){
-			//the most passes minReads_ reads show, 0 is the copy of shared next to the end
+		const int64_t mostShown = std::max(least, longestSpanned);
+		auto reach = [&pars,&mostShown](std::vector<int64_t> passes){
+			//the most passes minReads_ reads show, up to what the reads of both sides support, 0 is the copy of shared next to the end
 			if(passes.size() < pars.minReads_){
 				return static_cast<int64_t>(0);
 			}
 			std::sort(passes.rbegin(), passes.rend());
-			return passes[pars.minReads_ - 1];
+			return std::min(passes[pars.minReads_ - 1], mostShown);
 		};
 		if(unresolved){
 			//keep what the reads show on each side
@@ -643,6 +677,9 @@ Json::Value KmerPathwayGraphDev::TandemLoopInfo::toJson() const {
 	}
 	for(const auto & s : least_){
 		ret["otherReadsLeastPasses"][njh::pasteAsStr(s.first)] = s.second;
+	}
+	for(const auto & s : leastExpected_){
+		ret["leastPassesExpectedReads"][njh::pasteAsStr(s.first)] = s.second;
 	}
 	ret["leastPasses"] = njh::json::toJson(leastPasses_);
 	ret["passes"] = njh::json::toJson(passes_);
